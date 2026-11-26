@@ -1,0 +1,207 @@
+# Arar — Teknik Mimari
+
+Bu belge Arar'ın yazılım mimarisini, tanıma yöntemlerini, eşzamanlılık modelini ve veri
+bütünlüğü güvencelerini teknik değerlendirme ve bakım amacıyla açıklar.
+
+**Geliştiren:** ZORKAS A.Ş.
+
+---
+
+## 1. Tasarım ilkeleri
+
+| İlke | Uygulama |
+| --- | --- |
+| **Tam çevrimdışı çalışma** | Uygulamanın ağ bağlantısı açması girişte engellenir; tüm bağımlılıklar ve OCR modeli yereldir. Ağ paylaşımlarındaki klasörlere yalnızca işletim sisteminin dosya sistemi üzerinden erişilir. |
+| **İnsan onayı** | Kesin olmayan her karar kullanıcıya sunulur; düşük güven hiçbir zaman otomatik kapak üretmez. |
+| **Veri kaybı olmaması** | Sayfalar sessizce atılmaz, kaynak dosyalar değiştirilmez, mevcut çıktıların üzerine yazılmaz. |
+| **Şablondan bağımsızlık** | Barkod numarası, mühür tasarımı veya sayfa düzeni için önceden tanımlı şablon gerekmez. |
+| **Kayıpsız çıktı** | Belgeler orijinal PDF sayfaları kopyalanarak üretilir; yeniden sıkıştırma veya rasterleştirme yapılmaz. |
+| **Dayanıklılık** | Kuyruk ve kararlar kalıcıdır; kesintiden sonra işlemler kaldığı yerden sürdürülür. |
+
+## 2. Modül yapısı
+
+```text
+main.py
+ ├─ local_dependencies.py      libs/ yalıtımı ve platform doğrulaması
+ ├─ arar/offline.py            ağ engeli, dosya yolu doğrulaması
+ └─ arar/app.py                Tkinter arayüzü, olay döngüsü, iş parçacığı koordinasyonu
+     ├─ arar/scanning.py       klasör izleme, SQLite kuyruk, arka plan analizi, arşivleme
+     │   └─ arar/exporter.py   kayıpsız PDF yazımı, işlem raporu
+     ├─ arar/detection.py      sayfa görüntüleme ve sayfa kararı
+     │   ├─ arar/barcodes.py   barkod bölgesi bulma, Code 39 / Code 128 çözme
+     │   ├─ arar/report_ocr.py başlık OCR'ı (Tesseract)
+     │   └─ arar/stamps.py     mühür tespiti ve renk sınıflandırması
+     └─ arar/models.py         ayarlar, sayfa sonucu, gruplama kuralları
+```
+
+| Modül | Sorumluluk |
+| --- | --- |
+| `app.py` | Ana pencere, ayarlar penceresi, önizleme, kullanıcı kararları; arka plan işlerinden gelen olayları kuyruk üzerinden işler. |
+| `detection.py` | PDF sayfasını analiz çözünürlüğünde görüntüler, barkod/başlık/mühür bulgularını birleştirir ve sayfa durumunu belirler. |
+| `barcodes.py` | Dikey çubuk yoğunluğuna dayalı bölge bulma; çalışma uzunluğu (run-length) analiziyle Code 39 ve Code 128 çözme, Code 128 sağlama toplamı doğrulaması. |
+| `report_ocr.py` | Barkodun yanındaki dar metin şeridini Tesseract LSTM ile okur ve "RECEIVING REPORT NO" başlığına benzerliğini ölçer. |
+| `stamps.py` | Yuvarlak halka adaylarını bulur, halka geometrisini kutupsal koordinatlarda ölçer, mürekkep rengini sınıflandırır. |
+| `models.py` | `Settings`, `PageResult`, `DocumentGroup` veri modelleri; mühür karar kuralı ve belge gruplama algoritması. |
+| `scanning.py` | `FolderWatcher`, `ScanStore` (SQLite), `ScanWorker`; arşiv klasörü rezervasyonu ve onay kaydı. |
+| `exporter.py` | Belgelerin çakışmasız adlandırılması, atomik yazım, sayfa sayısı doğrulaması ve geri alma. |
+| `offline.py` | Soket ve DNS işlevlerinin engellenmesi; dosya yollarının çözümlenmesi, URL ve aygıt yollarının reddi. |
+
+## 3. Sayfa analizi
+
+### 3.1 Görüntüleme
+
+Her sayfa tek bir görüntü olarak incelenir. Sayfanın büyük kısmını (genişliğin %75'i,
+yüksekliğin %65'inden fazlası) kaplayan tek bir görsel varsa sayfa **taranmış** kabul edilir
+ve görselin kendi çözünürlüğünde (100–300 dpi aralığına sınırlanarak) görüntülenir; aksi hâlde
+**dijital** sayfa 200 dpi'de görüntülenir. Görüntü büyütülmez; bu, hem işlem süresini hem de
+sonuç kalitesini belirler. Tek dosyada en fazla 5000 sayfa desteklenir.
+
+### 3.2 Receiving Report barkodu
+
+1. **Bölge bulma:** Uzun ve sık dikey çizgilerden oluşan bölgeler barkod adayıdır; metin
+   satırları ve tablo çizgileri elenir.
+2. **Çözme:** Her bölge kendi içinde büyütülerek birden çok satırda Code 39 ve Code 128
+   olarak okunur. Değerin en az iki satırda aynı okunması gerekir; Code 128'de sağlama
+   toplamı zorunludur.
+3. **Başlık doğrulama:** Yalnızca barkodun hemen üzerindeki dar şerit (ters basılmış
+   barkodlarda altındaki) OCR ile okunur. Metin, "RECEIVING REPORT NO" ifadesine en fazla
+   üç düzenleme mesafesindeyse ve "REPORT NO" bölümü en fazla bir düzenleme farklıysa barkod
+   Receiving Report numarası sayılır. Böylece yalnızca "RECEIVING REPORT" yazan sayfa başlığı
+   veya "PART NO" gibi etiketler kabul edilmez.
+4. **Yön:** Sayfa ayrıca 90° döndürülerek incelenir; ters okunan barkodlar 180° ve 270°
+   yönleri kapsar.
+5. **Yığılmış etiketler:** Başlıklı bir barkodun hemen altına bitişik basılmış ikinci bir
+   barkod aynı etikete ait sayılır; iki farklı numara kullanıcı incelemesine düşer.
+
+Başlık bulunduğu hâlde barkod okunamazsa başka bir barkod otomatik atanmaz; sayfa incelemeye
+alınır. Başlıksız barkodlar "diğer barkodlar" olarak raporlanır.
+
+### 3.3 Mühür tespiti
+
+Mühürler önce şekilden, sonra renkten bulunur:
+
+1. **Mürekkep düzlemleri:** Yerel kâğıt rengi tahmin edilerek mürekkep koyuluğu, nötr
+   koyuluk ve mavi fazlalığı haritaları çıkarılır.
+2. **Aday çemberler:** Hough çember dönüşümü ve mavi mürekkep lekeleri çevresindeki
+   çemberler aday olarak alınır (yaklaşık 8–30 mm çap). Barkod bölgeleri dışlanır.
+3. **Halka ölçümü:** Her aday kutupsal koordinatlara dönüştürülür; halka kapsaması,
+   çevreden belirginlik, yay sürekliliği, sektör dağılımı, iç doluluk ve kalınlık ölçülür.
+   Tablo ve ızgara çizgileri halkayı yalnızca kısa yaylarla kestiği için elenir.
+4. **Renk sınıflandırması:** Halka içindeki en koyu mürekkep tam çözünürlükte incelenir ve
+   *mavi*, *soluk mavi*, *siyah* veya *soluk/renksiz* olarak sınıflandırılır.
+5. **Nötr mürekkep için ek koşullar:** Siyah mürekkep baskıda her yerde bulunduğundan siyah
+   ve soluk halkaların neredeyse tam, ince ve içinde birden çok yazı parçası bulunan halkalar
+   olması gerekir. Böylece kalın logo harfleri, numaralı çizim işaretleri ve basılı rozetler
+   mühür sayılmaz.
+6. **Tekilleştirme:** Örtüşen adaylardan en güçlüsü tutulur.
+
+Her mühür için hesaplanan **güç** değeri, mühürün hâlâ kabul edildiği en yüksek duyarlılıktır.
+Kullanıcı ayarındaki eşik (varsayılan 85 / 74) varsayılan değere oranlanarak duyarlılığa
+çevrilir; önizlemede gösterilen yüzde doğrudan bu eşikle karşılaştırılabilir.
+
+### 3.4 Sayfa kararı
+
+`detection.analyze_page` bulguları birleştirip sayfa durumunu (`cover`, `attachment`,
+`review`) ve gerekçesini üretir; `models.apply_stamp_rule` ise mavi olmayan mühürler için
+kullanıcı ayarlarını uygular. Karar tablosu [Kullanım Kılavuzu](KULLANIM_KILAVUZU.md#5-sayfa-kararları)
+belgesindedir. Kullanıcının manuel kararı (`decision`) her zaman otomatik durumun önüne geçer
+ve sonradan gelen analiz sonuçları bu kararı değiştirmez.
+
+### 3.5 Belge gruplama
+
+`models.build_groups` sayfaları kaynak sırasıyla dolaşır:
+
+- Kaynak dosya değiştiğinde açık gruplar kapanır; farklı PDF'ler birleştirilmez.
+- İnceleme veya analiz bekleyen bir sayfa olası bir belge sınırı olduğundan, sonraki devam
+  sayfaları güvenle atanamaz ve atanmamış olarak işaretlenir.
+- `sequential` kuralında her kapak yeni ve tek açık grup olur; `shared` kuralında art arda
+  gelen kapaklar aynı devam sayfalarını paylaşır.
+- Atanmamış sayfa varken kayıt yapılamaz.
+
+## 4. Eşzamanlılık modeli
+
+| İş parçacığı | Görev |
+| --- | --- |
+| Arayüz (ana) | Tkinter olay döngüsü; arka plan olaylarını 80 ms aralıkla bir kuyruktan alır. Kullanıcı kararları yalnızca burada değiştirilir. |
+| Çalışma alanı analizi | Açık çalışma alanının sayfalarını sırayla analiz eder; sonuçları kopya nesneler üzerinden arayüze iletir. |
+| Önizleme | Seçili sayfayı görüntüler; analiz hesaplamalarını beklemez. Son dört önizleme önbellekte tutulur. |
+| Kayıt | Onaylanan belgeleri arşive yazar; kararlar kayıttan önce dondurulur. |
+| `ScanWorker` | Giriş klasörlerini saniyede bir yoklar ve kuyruktaki taramaları sırayla analiz eder. |
+
+PDFium eşzamanlı çağrılar için güvenli olmadığından tüm PDFium erişimi tek bir kilit
+(`PDF_LOCK`) altındadır. Sayfa görüntüsü kilit içinde kopyalanır; OCR, barkod ve mühür
+hesaplamaları kilit dışında, bağımsız görüntü kopyalarında yürütülür. Tesseract motoru her
+iş parçacığı için bir kez yüklenir. İptal işlemleri `threading.Event` ile her aşamada
+denetlenir.
+
+## 5. Kalıcılık
+
+| Veri | Konum | Biçim |
+| --- | --- | --- |
+| Ayarlar | `.arar/settings.json` | JSON; geçici dosyaya yazılıp atomik olarak değiştirilir |
+| Tarama kuyruğu ve kararlar | `.arar/scans/queue.sqlite3` | SQLite |
+| Tarama çalışma kopyaları | `.arar/scans/` | Kaynak PDF'in yerel kopyası |
+| Arşiv | Kullanıcının seçtiği ana arşiv klasörü | PDF + JSON |
+
+Tarama işlerinin durumları:
+
+| Durum | Anlamı |
+| --- | --- |
+| `queued` | Kuyruğa alındı, analiz bekliyor |
+| `analyzing` | Arka planda analiz ediliyor |
+| `review` | Analiz tamamlandı, kullanıcı incelemesi ve onayı bekliyor |
+| `error` | Analiz hatayla sonuçlandı; nedeni listede gösterilir |
+| `exporting` | Arşive yazılıyor |
+| `done` | Arşivlendi; çalışma kopyası temizlendi |
+| `dismissed` | Kullanıcı tarafından listeden kaldırıldı; yeniden kuyruğa alınmaz |
+
+Uygulama açılışında `analyzing` durumundaki işler yeniden kuyruğa alınır; `exporting`
+durumundaki işler arşivdeki onay kaydına göre ya tamamlanmış sayılır ya da incelemeye döner.
+Her tarama, kaynak yolu, boyutu ve değişiklik zamanından türetilen SHA-256 parmak izine
+sahiptir; aynı parmak izi ikinci kez kuyruğa alınmaz.
+
+## 6. Veri bütünlüğü
+
+- **Kaynak imzası:** Her sayfa, kaynak dosyanın boyut ve değişiklik zamanını taşır.
+  Analizden sonra değişen kaynaklar hem analizde hem kayıtta reddedilir.
+- **Çakışmasız adlandırma:** Hedef dosya adı özel (exclusive) oluşturma ile rezerve edilir;
+  çakışmada `_02`, `_03` eklenir. Windows'a ayrılmış adlar (`CON`, `PRN`, `COM1` vb.) ve
+  geçersiz karakterler güvenli hâle getirilir.
+- **Atomik yazım:** PDF önce geçici dosyaya yazılır, sayfa sayısı yeniden okunarak
+  doğrulanır ve ardından rezerve edilen dosyanın yerine taşınır.
+- **Geri alma:** Bir kayıt grubunda hata olursa yalnızca o grubun oluşturduğu dosyalar
+  silinir; önceden var olan dosyalara dokunulmaz.
+- **Onay kaydı:** `Arar_onay.json` kaydın son adımıdır ve tamamlanmış bir kaydın kesinti
+  sonrasında ikinci kez onaya düşmesini engeller.
+- **Şifreli PDF:** Şifreli kaynaklar dışa aktarılmaz.
+
+## 7. Güvenlik
+
+- `install_network_guard` Python `socket` sınıfını ve `create_connection`, `create_server`,
+  `getaddrinfo`, `gethostbyname`, `gethostbyname_ex`, `gethostbyaddr`, `getnameinfo`
+  işlevlerini, uygulama kodu yüklenmeden önce engelleyen sürümlerle değiştirir.
+- `local_path` tüm kullanıcı yollarını doğrulayıp mutlak yola çözümler. Yerel diskler,
+  eşlenmiş ağ sürücüleri ve UNC paylaşımları (`\\sunucu\paylaşım`) kabul edilir; URL'ler
+  (`https://`, `smb://`, `file:` …) ve Windows aygıt yolları (`\\.\…`,
+  `\\?\GLOBALROOT…`) reddedilir. Ağ paylaşımlarına SMB/NFS gibi işletim sistemi bileşenleri
+  üzerinden erişilir; Python soket engeli bu erişimi etkilemez ve Arar'ın kendisi ağ
+  bağlantısı açamaz.
+- `local_dependencies` paketlerin yalnızca `libs/` içinden yüklenmesini zorunlu kılar.
+- Uygulama dış komut çalıştırmaz, harici süreç başlatmaz ve kullanıcı verisini uygulama
+  klasörü ile kullanıcının seçtiği arşiv klasörü dışına yazmaz.
+
+## 8. Test kapsamı
+
+| Test dosyası | Kapsam |
+| --- | --- |
+| `test_core.py` | Ayarlar, gruplama, mühür kuralı, barkod çözme, PDF dışa aktarma, ağ engeli |
+| `test_report_ocr.py` | Başlık OCR'ı ve benzer başlıkların reddi |
+| `test_stamps.py` | Mühür tespiti ve renk sınıflandırması |
+| `test_scanning.py` | Klasör izleme, kuyruk durumları, kurtarma ve arşivleme |
+| `test_preview_concurrency.py` | Önizlemenin analizden bağımsız çalışması |
+| `test_dependencies.py` | `libs/` yalıtımı ve hazırlık betiği |
+| `test_ui.py` | Uçtan uca arayüz akışları (`ARAR_UI_TESTS=1` ile) |
+
+---
+
+**Arar**, ZORKAS A.Ş. tarafından geliştirilmiştir.

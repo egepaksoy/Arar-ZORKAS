@@ -1,0 +1,56 @@
+# Python and build outputs
+__pycache__/
+# Bytecode only. *.pyd files are native modules in libs/ and must stay tracked.
+*.py[co]
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+build/
+*.egg-info/
+*.log
+
+# Local settings and credentials
+.arar/
+.env
+.env.*
+!.env.example
+
+# Source documents, exports and local QA files
+*.pdf
+Arar_islem_raporu*.json
+/Örnek/
+/Çıktı/
+/Arşiv/
+/output/
+/tmp/
+/wheelhouse/
+# Only the current Windows installer and its checksum are committed.
+/dist/*
+!/dist/Arar-Setup-win-x64.exe
+!/dist/Arar-Setup-win-x64.exe.sha256
+/.libs-stage-*/
+/libs.backup-*/
+
+# libs/ is intentionally included: it travels with the offline application.
+
+# Editor and operating system files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Images are never committed (privacy). The app uses none and tests draw their own.
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.bmp
+*.tif
+*.tiff
+*.webp
+*.ico
+*.svg
+*.heic

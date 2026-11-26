@@ -1,0 +1,11 @@
+* text=auto
+*.py text eol=lf
+*.md text eol=lf
+*.txt text eol=lf
+*.bat text eol=crlf
+*.sh text eol=lf
+*.png binary
+libs/** -text
+dist/*.exe binary
+dist/*.run binary
+dist/*.sha256 text eol=lf

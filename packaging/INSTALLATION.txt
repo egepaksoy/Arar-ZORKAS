@@ -1,0 +1,33 @@
+ARAR — ÇEVRİMDIŞI WINDOWS KURULUMU
+Geliştiren: ZORKAS A.Ş.
+
+Arar, taranmış PDF dosyalarını Receiving Report No barkodu ve mühürlere göre
+belgelere ayıran, tamamen çevrimdışı çalışan bir masaüstü uygulamasıdır.
+
+SİSTEM GEREKSİNİMLERİ
+  - Windows 10 veya Windows 11, 64 bit
+  - Standart kullanıcı hesabı (yönetici yetkisi gerekmez)
+  - İnternet veya yerel ağ bağlantısı gerekmez
+
+Python, tüm kütüphaneler ve OCR dil modeli pakete dahildir. Kurulum yalnızca
+Windows'un yerleşik .NET Framework ve PowerShell bileşenlerini kullanır.
+
+KURULUM
+  1. Kurulum dosyasını hedef bilgisayara kopyalayın ve çalıştırın.
+  2. Kur düğmesine basın.
+  3. Arar'ı Başlat menüsündeki veya masaüstündeki kısayolundan açın.
+  4. Ayarlar → Otomatik tarama bölümünden giriş ve arşiv klasörlerini seçin.
+     Klasörler bu bilgisayarda veya ağdaki paylaşılan bir konumda olabilir.
+
+Tarayıcı sürücüleri ve tarayıcı yazılımı bu pakete dahil değildir; ilgili
+cihazın kurulum medyasından ayrıca kurulmalıdır.
+
+GÜNCELLEME VE KALDIRMA
+  - Güncellemeden veya kaldırmadan önce Arar'ı kapatın.
+  - Güncelleme mevcut ayarları, tarama kuyruğunu ve arşiv belgelerini korur.
+  - Kaldırma, Windows uygulama listesinden veya uninstall.cmd ile yapılır.
+    Kaynak PDF'ler, ayarlar ve arşiv belgeleri silinmez.
+
+NOTLAR
+  - Bu paket kod imzalı değildir; Windows yayıncıyı tanımadığını bildirebilir.
+  - Ayrıntılı kullanım bilgisi: app\docs\KULLANIM_KILAVUZU.md
