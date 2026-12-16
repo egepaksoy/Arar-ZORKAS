@@ -28,6 +28,7 @@ main.py
      ├─ arar/scanning.py       klasör izleme, SQLite kuyruk, arka plan analizi, arşivleme
      │   └─ arar/exporter.py   kayıpsız PDF yazımı, işlem raporu
      ├─ arar/detection.py      sayfa görüntüleme ve sayfa kararı
+     │   ├─ arar/separators.py renkli ayraç sayfası tespiti
      │   ├─ arar/barcodes.py   barkod bölgesi bulma, Code 39 / Code 128 çözme
      │   ├─ arar/report_ocr.py başlık OCR'ı (Tesseract)
      │   └─ arar/stamps.py     mühür tespiti ve renk sınıflandırması
@@ -38,6 +39,7 @@ main.py
 | --- | --- |
 | `app.py` | Ana pencere, ayarlar penceresi, önizleme, kullanıcı kararları; arka plan işlerinden gelen olayları kuyruk üzerinden işler. |
 | `detection.py` | PDF sayfasını analiz çözünürlüğünde görüntüler, barkod/başlık/mühür bulgularını birleştirir ve sayfa durumunu belirler. |
+| `separators.py` | Yazı içermeyen renkli ayraç sayfalarını kâğıt rengi ve mürekkep dağılımından tanır. |
 | `barcodes.py` | Dikey çubuk yoğunluğuna dayalı bölge bulma; çalışma uzunluğu (run-length) analiziyle Code 39 ve Code 128 çözme, Code 128 sağlama toplamı doğrulaması. |
 | `report_ocr.py` | Barkodun yanındaki dar metin şeridini Tesseract LSTM ile okur ve "RECEIVING REPORT NO" başlığına benzerliğini ölçer. |
 | `stamps.py` | Yuvarlak halka adaylarını bulur, halka geometrisini kutupsal koordinatlarda ölçer, mürekkep rengini sınıflandırır. |
@@ -99,19 +101,44 @@ Her mühür için hesaplanan **güç** değeri, mühürün hâlâ kabul edildiğ
 Kullanıcı ayarındaki eşik (varsayılan 85 / 74) varsayılan değere oranlanarak duyarlılığa
 çevrilir; önizlemede gösterilen yüzde doğrudan bu eşikle karşılaştırılabilir.
 
-### 3.4 Sayfa kararı
+### 3.4 Ayraç sayfaları
+
+Barkod, OCR ve mühür aşamalarından önce sayfanın bir ayraç olup olmadığına bakılır
+(`separators.is_separator`):
+
+1. **Kâğıt rengi:** Kenarlardan %8 dışarıda bırakılarak (tarayıcı kenarları, gölge, delgeç
+   delikleri) düşük çözünürlükte kâğıdın ortanca rengi ölçülür. Kâğıt renkli değilse
+   (RGB kanalları arası fark < 30 ve gri ton 70–200 aralığı dışında) sayfa ayraç değildir;
+   beyaz sayfalar için ek maliyet yoktur. Sayfanın en az %70'i bu renkte olmalıdır.
+2. **Mürekkep:** Sayfa 200 dpi'ye indirilir; kapama (closing) işlemiyle yerel kâğıt
+   rengi tahmin edilir ve bundan en az 45 düzey koyu pikseller mürekkep sayılır. Kâğıt
+   renginden 50 düzeyden fazla sapan geniş alanlar (resim, etiket) da içerik sayılır.
+3. **Barkod bölgeleri:** En az 4 mm yüksekliğindeki dikey çizgiler birleştirilir;
+   sütunları düzenli olarak dolu/boş olan ve en az 10 mm genişliğindeki bölgeler barkod
+   kabul edilir. Bu bölgeler ve hemen altındaki/üstündeki rakam şeridi dışarıda bırakılır.
+4. **Karar:** Geriye en fazla 3 küçük leke (toplam ≤ 3 mm²) kalıyorsa sayfa ayraçtır;
+   tek bir basılı harf bile bu sınırı aşar.
+
+Ayraç sayfası `separator` durumunu alır; barkod, mühür ve ilk sayfa kontrolü uygulanmaz.
+İlk sayfa kontrolü, PDF'in başındaki ayraçlardan sonraki ilk sayfaya uygulanır
+(`models.opens_pdf`). Kullanıcı bir sayfayı elle ayraç yapabilir veya algılanan bir ayracı
+kapak/devam sayfası kararıyla belgeye alabilir.
+
+### 3.5 Sayfa kararı
 
 `detection.analyze_page` bulguları birleştirip sayfa durumunu (`cover`, `attachment`,
-`review`) ve gerekçesini üretir; `models.apply_stamp_rule` ise mavi olmayan mühürler için
+`review`, `separator`) ve gerekçesini üretir; `models.apply_stamp_rule` ise mavi olmayan mühürler için
 kullanıcı ayarlarını uygular. Karar tablosu [Kullanım Kılavuzu](KULLANIM_KILAVUZU.md#5-sayfa-kararları)
 belgesindedir. Kullanıcının manuel kararı (`decision`) her zaman otomatik durumun önüne geçer
 ve sonradan gelen analiz sonuçları bu kararı değiştirmez.
 
-### 3.5 Belge gruplama
+### 3.6 Belge gruplama
 
 `models.build_groups` sayfaları kaynak sırasıyla dolaşır:
 
 - Kaynak dosya değiştiğinde açık gruplar kapanır; farklı PDF'ler birleştirilmez.
+- Ayraç sayfaları yokmuş gibi atlanır; hiçbir gruba girmez ve sınır oluşturmaz.
+  `exporter.export_groups` ayrıca ayraç içeren bir grubu reddeder.
 - İnceleme veya analiz bekleyen bir sayfa olası bir belge sınırı olduğundan, sonraki devam
   sayfaları güvenle atanamaz ve atanmamış olarak işaretlenir.
 - `sequential` kuralında her kapak yeni ve tek açık grup olur; `shared` kuralında art arda
@@ -195,6 +222,7 @@ sahiptir; aynı parmak izi ikinci kez kuyruğa alınmaz.
 | Test dosyası | Kapsam |
 | --- | --- |
 | `test_core.py` | Ayarlar, gruplama, mühür kuralı, barkod çözme, PDF dışa aktarma, ağ engeli |
+| `test_separators.py` | Ayraç sayfası tespiti, gruplamada atlanması, kayıttan dışlanması, ilk sayfa kontrolü |
 | `test_report_ocr.py` | Başlık OCR'ı ve benzer başlıkların reddi |
 | `test_stamps.py` | Mühür tespiti ve renk sınıflandırması |
 | `test_scanning.py` | Klasör izleme, kuyruk durumları, kurtarma ve arşivleme |

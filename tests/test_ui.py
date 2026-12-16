@@ -1015,7 +1015,7 @@ class DesktopTests(unittest.TestCase):
             self.pump_until(lambda:not self.app.busy)
         self.assertEqual(values,[{'stamp_threshold':.78,'scan_stamp_threshold':.68,
                                  'review_missing_stamp':True,
-                                 'faint_blue_as_blue':True}]*2)
+                                 'faint_blue_as_blue':True,'first_page':first} for first in (True,False)])
 
     def test_review_while_next_page_is_analyzing(self):
         entered=threading.Event()
@@ -1191,3 +1191,96 @@ class DesktopTests(unittest.TestCase):
             self.assertEqual(self.app.pages[0].number,'MANUAL')
             self.assertEqual(self.app.page_tree.item('0','values')[1],'✓ 1')
             self.assertFalse(self.app.pages[1].decision)
+
+    def _three_page_source(self):
+        source=Path(self.temp.name)/'three.pdf'
+        writer=PdfWriter()
+        for _ in range(3):
+            writer.add_blank_page(width=595,height=842)
+        with source.open('wb') as handle:
+            writer.write(handle)
+        self.app.pages=[PageResult(str(source),0,state='cover',barcode='A'),
+                        PageResult(str(source),1,state='separator'),
+                        PageResult(str(source),2,state='attachment')]
+        self.app.sources=[str(source)]
+        self.app._refresh()
+        self.root.update()
+        return source
+
+    def test_separator_rows_follow_the_setting_and_are_never_saved(self):
+        self._three_page_source()
+        tree=self.app.page_tree
+        self.assertEqual(tree.get_children(),('0','2'))
+        self.assertIn('1 ayraç sayfası atlandı',self.app.group_hint.cget('text'))
+        self.assertEqual(str(self.app.export_btn.cget('state')),'normal')
+        with patch('arar.models.ROOT',Path(self.temp.name)):
+            self.app.show_settings()
+            self.root.update()
+            dialog=next(widget for widget in self.root.winfo_children() if isinstance(widget,tk.Toplevel))
+            general=dialog.nametowidget(next(widget for widget in dialog.winfo_children()
+                                             if widget.winfo_class()=='TNotebook').tabs()[0])
+            option=next(widget for widget in self.descendants(general) if widget.winfo_class()=='TCheckbutton'
+                        and widget.cget('text')=='Ayraç sayfalarını sayfa listesinde ve önizlemede göster')
+            self.assertFalse(option.instate(['selected']))
+            for widget in general.winfo_children():
+                self.assertLessEqual(widget.winfo_y()+widget.winfo_height(),general.winfo_height())
+            option.invoke()
+            next(widget for widget in self.descendants(dialog) if widget.winfo_class()=='TButton'
+                 and widget.cget('text')=='Ayarları kaydet').invoke()
+            self.root.update()
+            self.assertTrue(Settings.load().show_separators)
+        self.assertEqual(tree.get_children(),('0','1','2'))
+        self.assertEqual(tree.item('1','tags'),('separator',))
+        self.assertEqual(tree.item('1','values')[2],'Ayraç')
+        tree.selection_set('1')
+        self.root.update()
+        self.assertEqual(self.app.selected,1)
+        self.assertEqual(self.app.state_label.cget('text'),'Ayraç')
+        archive=Path(self.temp.name)/'archive'
+        self.app.settings.archive_dir=str(archive)
+        with patch('arar.app.messagebox.showinfo'):
+            self.app.export()
+            self.pump_until(lambda:not self.app.busy)
+        from pypdf import PdfReader
+        saved=list(archive.rglob('*.pdf'))
+        self.assertEqual([path.name for path in saved],['A.pdf'])
+        self.assertEqual(len(PdfReader(saved[0]).pages),2)
+
+    def test_marking_a_page_as_separator_hides_it_and_keeps_it_out_of_documents(self):
+        self.app.pages[0].state,self.app.pages[0].barcode='cover','A'
+        self.app.pages[1].state='attachment'
+        self.app._refresh()
+        tree=self.app.page_tree
+        tree.selection_set('1')
+        self.root.update()
+        self.app.separator_btn.invoke()
+        self.root.update()
+        self.assertEqual(self.app.pages[1].decision,'separator')
+        self.assertEqual(tree.get_children(),('0',))
+        self.assertEqual(self.app.selected,0)
+        groups,unassigned=build_groups(self.app.pages)
+        self.assertEqual(([len(group.pages) for group in groups],unassigned),([1],[]))
+        self.app.settings.show_separators=True
+        self.app._refresh()
+        tree.selection_set('1')
+        self.root.update()
+        self.assertEqual(tree.item('1','values')[2],'Ayraç *')
+        self.app.reset_btn.invoke()
+        self.root.update()
+        self.assertEqual(self.app.pages[1].effective_state,'attachment')
+        self.assertEqual(len(build_groups(self.app.pages)[0][0].pages),2)
+
+    def test_analysis_hides_detected_separators_and_checks_the_next_page_as_first(self):
+        first_flags=[]
+        def analyze(result,cancel,**kwargs):
+            first_flags.append(kwargs['first_page'])
+            result.state='separator' if result.index==0 else 'cover'
+            result.barcode='' if result.index==0 else 'B'
+            return result
+        with patch('arar.app.analyze_page',side_effect=analyze):
+            self.app.analyze()
+            self.pump_until(lambda:not self.app.busy)
+        self.assertEqual(first_flags,[True,True])
+        self.assertEqual(self.app.page_tree.get_children(),('1',))
+        self.assertEqual(self.app.selected,1)
+        self.assertEqual([group.number for group in build_groups(self.app.pages)[0]],['B'])

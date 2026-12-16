@@ -15,6 +15,7 @@ from .barcodes import barcode_regions, decode_region
 from .models import Evidence, PageResult
 from .offline import local_path
 from .report_ocr import strip_heading
+from .separators import is_separator
 from .stamps import find_stamps
 
 PDF_LOCK = threading.RLock()  # PDFium is not safe for simultaneous thread calls.
@@ -179,8 +180,17 @@ def find_report_barcodes(gray,dpi,cancel=None):
     return reports,others,headings,boxes
 
 
+SEPARATOR_REASON='Renkli ayraç sayfası: yazı içermiyor. Belgelere eklenmez ve kaydedilmez.'
+
+
 def analyze_page(result,cancel=None, *, stamp_threshold=.85, scan_stamp_threshold=.74,
-                 review_missing_stamp=True, faint_blue_as_blue=False):
+                 review_missing_stamp=True, faint_blue_as_blue=False, first_page=None):
+    """Analyze one page in place and return it.
+
+    first_page: whether this is the first page of its PDF for the first-page
+    check; by default only page 1 is. Separator sheets in front of it do not
+    count, so the caller passes True for the page right after them.
+    """
     source=local_path(result.source,must_exist=True)
     stat=source.stat()
     if result.source_signature and result.source_signature!=(stat.st_size,stat.st_mtime_ns):
@@ -190,6 +200,13 @@ def analyze_page(result,cancel=None, *, stamp_threshold=.85, scan_stamp_threshol
         return result
     rgb,scale,scanned=loaded
     dpi=scale*72
+    if is_separator(rgb,dpi):
+        # Coloured sheets put between documents while scanning: no barcode,
+        # stamp or first-page rule applies, and they are never saved.
+        result.barcode,result.target_found,result.stamp='',False,'none'
+        result.evidence,result.other_barcodes,result.first_page_error=[],[],False
+        result.state,result.reason='separator',SEPARATOR_REASON
+        return result
     gray=cv2.cvtColor(rgb,cv2.COLOR_RGB2GRAY)
     reports,others,headings,boxes=find_report_barcodes(gray,dpi,cancel)
     if cancel is not None and cancel.is_set():
@@ -220,7 +237,8 @@ def analyze_page(result,cancel=None, *, stamp_threshold=.85, scan_stamp_threshol
     kinds={f.kind for f in evidence}
     result.stamp='mixed' if 'blue' in kinds and ('black' in kinds or 'faint' in kinds) else (
         'black' if 'black' in kinds else 'faint' if 'faint' in kinds else 'blue' if 'blue' in kinds else 'none')
-    result.first_page_error=result.index==0 and not result.target_found and result.stamp=='none'
+    first=result.index==0 if first_page is None else first_page
+    result.first_page_error=first and not result.target_found and result.stamp=='none'
     if result.first_page_error:
         result.state,result.reason='review','İlk sayfada Receiving Report No ve herhangi bir mühür bulunamadı. Dosyayı kontrol edin.'
     elif len(unique)>1:

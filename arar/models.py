@@ -19,6 +19,7 @@ class Settings:
     review_missing_stamp: bool = True
     review_mixed_stamp: bool = True
     review_plain_stamp: bool = True
+    show_separators: bool = False
     examples_dir: str = ''
     auto_watch: bool = False
     auto_save_scans: bool = False
@@ -48,6 +49,7 @@ class Settings:
             settings.review_mixed_stamp = bool(settings.review_mixed_stamp)
             settings.review_plain_stamp = bool(settings.review_plain_stamp)
             settings.faint_blue_as_blue = bool(settings.faint_blue_as_blue)
+            settings.show_separators = bool(settings.show_separators)
             settings.auto_watch = bool(settings.auto_watch)
             settings.auto_save_scans = bool(settings.auto_save_scans)
             settings.validate_scan_paths()
@@ -115,10 +117,10 @@ class PageResult:
     barcode: str = ''
     target_found: bool = False
     stamp: str = 'none'
-    state: str = 'pending'  # pending, cover, attachment, review
+    state: str = 'pending'  # pending, cover, attachment, review, separator
     reason: str = 'Henüz incelenmedi.'
     evidence: list[Evidence] = field(default_factory=list)
-    decision: str = ''  # cover, attachment, or empty (automatic)
+    decision: str = ''  # cover, attachment, separator, or empty (automatic)
     manual_barcode: str = ''
     other_barcodes: list[str] = field(default_factory=list)
     source_signature: tuple[int,int] | None = None
@@ -165,11 +167,28 @@ def apply_stamp_rule(page, review_mixed=True, review_plain=True):
     return False
 
 
+def opens_pdf(pages, i):
+    """Whether pages[i] is the first page of its PDF, not counting separator sheets.
+
+    Only separators directly in front of it, back to page 1, are skipped.
+    """
+    page=pages[i]
+    while page.index:
+        before=pages[i-1] if i else None
+        if (before is None or before.source!=page.source or before.index!=page.index-1
+                or before.effective_state!='separator'):
+            return False
+        i,page=i-1,before
+    return True
+
+
 def build_groups(pages, grouping='shared'):
     """Never merge sources implicitly and never silently drop a page.
 
     sequential: each cover starts a new document. shared: the following pages
     after adjacent covers are added to each of those covers' documents.
+    Separator sheets belong to no document and are passed over as if they
+    were not there; they are never saved.
     """
     groups, unassigned = [], []
     source = None
@@ -180,6 +199,8 @@ def build_groups(pages, grouping='shared'):
         if page.source != source:
             source, active, adjacent, blocked = page.source, [], False, False
         state = page.effective_state
+        if state == 'separator':
+            continue
         if state in ('review', 'pending') or (state == 'cover' and not page.number):
             # A possible document boundary makes following assignments unsafe.
             unassigned.append(page)

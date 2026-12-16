@@ -29,6 +29,7 @@ açıklar. Kurulum için [Kurulum ve Dağıtım](KURULUM_VE_DAGITIM.md) belgesin
 | **Kapak** | Yeni bir belgenin ilk sayfası. Receiving Report No barkodu ve yalnızca mavi mühür taşır. Belge bu sayfadaki numarayla adlandırılır. |
 | **Devam sayfası** | Bir kapağa bağlanan ve aynı belgeye eklenen sayfa. |
 | **İnceleme** | Otomatik karar verilemeyen, kullanıcı kararı bekleyen sayfa. |
+| **Ayraç sayfası** | Taramada belgelerin arasına konan, yazı içermeyen renkli sayfa (boş veya yalnızca barkodlu). Hiçbir belgeye eklenmez ve kaydedilmez. |
 | **Çalışma alanı** | O an açık olan PDF'lerin sayfaları ve verilen kararlar. |
 | **Tarama** | Otomatik izlenen bir giriş klasörüne gelen ve kuyruğa alınan PDF. |
 | **Ana arşiv** | Onaylanan belgelerin kaydedildiği klasör (yerel disk veya ağ paylaşımı). |
@@ -41,7 +42,8 @@ açıklar. Kurulum için [Kurulum ve Dağıtım](KURULUM_VE_DAGITIM.md) belgesin
   tıklanarak bölüm daraltılabilir; daraltıldığında başlıkta bir özet kalır.
 - **Kaynak dosyalar:** Çalışma alanındaki PDF'ler.
 - **Sayfalar:** Her sayfanın ID'si, sayfa numarası, durumu ve barkodu. İşlenen sayfalar
-  yeşil tik, kullanıcı kararı gerekenler kırmızı işaretle gösterilir.
+  yeşil tik, kullanıcı kararı gerekenler kırmızı işaretle gösterilir. Ayraç sayfaları
+  varsayılan olarak listede gösterilmez (bkz. [Ayraç sayfaları](#ayraç-sayfaları)).
 - **Sayfa önizlemesi:** %25–%400 yakınlaştırma, `Ctrl` + fare tekerleği ve sürükleyerek
   gezinme. Bulunan barkod, başlık ve mühürler kutu içinde gösterilir.
 - **Sağ panel:** Seçili sayfanın analiz sonucu, barkod numarası alanı ve karar düğmeleri.
@@ -69,8 +71,9 @@ eşik seçerek ayarı kalibre edebilirsiniz (bkz. [Mühür doğruluğu](#mühür
 3. Tamamlanan sayfaları analiz sürerken seçip inceleyebilirsiniz. Henüz işlenmemiş
    sayfalarda karar düğmeleri kapalıdır.
 4. Gerekirse barkod numarasını düzeltip **Kapak olarak onayla** veya
-   **Devam sayfası olarak işaretle** seçeneğini kullanın. **Otomatik karara dön**
-   manuel kararı geri alır.
+   **Devam sayfası olarak işaretle** seçeneğini kullanın. Algılanmamış bir ayraç sayfası
+   için **Ayraç sayfası olarak işaretle** kullanılır. **Otomatik karara dön** manuel
+   kararı geri alır.
 5. Tüm sayfalar bir belgeye bağlandığında **Onayla ve kaydet** düğmesine basın.
 
 Elle eklenen kaynaklar arşive `Manuel` etiketiyle kaydedilir.
@@ -189,6 +192,7 @@ Bekleyen işler varken `.arar/` klasörünü silmeyin.
 | Receiving Report barkodu var, **mühür yok** | İnceleme veya devam sayfası adayı (*Mühür doğruluğu* ayarı) |
 | "RECEIVING REPORT NO" başlığı var, barkod okunamadı | İnceleme |
 | Aynı sayfada birden fazla farklı Receiving Report numarası | İnceleme |
+| Yazı içermeyen **renkli** sayfa (boş veya yalnızca barkodlu) | Ayraç sayfası; kaydedilmez |
 | Receiving Report barkodu yok | Devam sayfası |
 | PDF'in **ilk sayfasında** ne barkod ne mühür var | Hata; o dosyanın analizi durur |
 
@@ -206,6 +210,27 @@ sayfaları, kapak kararı verilene kadar bir belgeye bağlanmaz ve kayıt bekler
 Bir sayfa kapak olarak işaretlenirken Receiving Report numarası zorunludur. Ayarlardan
 kapatılmadıkça işlem öncesinde onay sorulur.
 
+### Ayraç sayfaları
+
+Tarama sırasında belgelerin arasına konan renkli sayfalar **ayraç sayfası** olarak
+algılanır. Sayfanın rengi önemli değildir; kâğıt renkli olmalı ve üzerinde yazı
+bulunmamalıdır. Sayfa boş olabilir veya yalnızca barkod çubukları (ve hemen altındaki
+rakamlar) taşıyabilir.
+
+- Ayraç sayfaları hiçbir belgeye eklenmez ve **hiçbir zaman kaydedilmez**. Gruplamada
+  yokmuş gibi atlanırlar; belge sınırı oluşturmazlar.
+- PDF ayraç sayfasıyla başlıyorsa ilk sayfa kontrolü ayraçtan sonraki ilk sayfaya uygulanır.
+- Varsayılan olarak sayfa listesinde gösterilmezler; sağ paneldeki not kaç ayraç sayfasının
+  atlandığını yazar. **Ayarlar → İşlem ayarları → Ayraç sayfaları** seçeneği açılırsa
+  listede **Ayraç** durumuyla görünür ve önizlenebilirler. Bu seçenek yalnızca görünürlüğü
+  değiştirir; ayraçlar yine kaydedilmez.
+- Yanlış algılanan bir sayfa, ayar açıkken seçilip **Kapak olarak onayla** veya
+  **Devam sayfası olarak işaretle** ile belgeye alınabilir. Algılanmayan bir ayraç için
+  **Ayraç sayfası olarak işaretle** kullanılır.
+- Renkli kâğıdın tanınması için tarayıcının **renkli** tarama yapması önerilir. Gri tonlu
+  taramada yalnızca beyazdan belirgin şekilde koyu kâğıtlar (ör. turuncu, yeşil) ayraç
+  olarak tanınır; sarı gibi açık renkler tanınmayabilir.
+
 ## 6. Belge gruplama
 
 **Ayarlar → İşlem ayarları → Belge gruplama** bölümünde iki kural vardır:
@@ -217,6 +242,8 @@ kapatılmadıkça işlem öncesinde onay sorulur.
 
 Örnek: `K1, K2, D, D, K3, D` sırasında ilk kuralla `K1`, `K2+D+D`, `K3+D`;
 ikinci kuralla `K1+D+D`, `K2+D+D`, `K3+D` belgeleri oluşur.
+
+Ayraç sayfaları gruplamada atlanır: `K1, Ayraç, K2, D` sırası `K1, K2, D` gibi işlenir.
 
 Farklı kaynak PDF'ler hiçbir zaman birleştirilmez. Bir kapağa bağlanamayan veya karar
 bekleyen sayfa varken kayıt yapılamaz; sayfalar sessizce atılmaz.
@@ -280,6 +307,7 @@ Tanımayı etkileyen ayarlar değiştirildikten sonra analizi yeniden başlatın
 | Kapak olarak işaretlerken onay sor | Açık | Manuel kapak işaretlemede onay sorusu gösterir |
 | Tarama bittiğinde uyarı göster | Açık | Elle başlatılan analiz tamamlanınca bildirim gösterir |
 | Kapak veya kapak olabilecek sayfa bulununca taramayı durdur | Kapalı | Bkz. [Taramayı durdurma](#7-taramayı-durdurma-ve-kısmi-kayıt) |
+| Ayraç sayfalarını sayfa listesinde ve önizlemede göster | Kapalı | Bkz. [Ayraç sayfaları](#ayraç-sayfaları); ayraçlar her durumda kaydedilmez |
 
 ### Mühür doğruluğu
 
@@ -326,6 +354,7 @@ taramaların otomatik kaydı. Bkz. [Otomatik klasör izleme](#4-otomatik-klasör
 | Kayıt düğmesi kapalı | Panelin üstündeki not nedenini yazar (ör. karar bekleyen sayfalar). |
 | Taramayı açamıyorum | Analizi süren tarama açılamaz; elle eklenmiş PDF'ler varsa önce kaydedin veya temizleyin. |
 | Mühür yanlış bulunuyor veya kaçıyor | Önizlemedeki mühür değerine bakarak [Mühür doğruluğu](#mühür-doğruluğu) eşiğini ayarlayın. |
+| Ayraç sayfası belgeye eklendi veya bir belge sayfası ayraç sanıldı | **Ayraç sayfalarını göster** ayarını açın, sayfayı seçip sağdaki panelden doğru kararı verin. |
 | Kaynak PDF değişmiş uyarısı | Dosya analizden sonra değiştirilmiştir; kaldırıp yeniden ekleyin. |
 
 Kapsam dışı: doğrudan tarayıcı cihazı bağlantısı, parola korumalı PDF'ler ve belgenin tam

@@ -38,6 +38,8 @@ farklı kaynak dosyaları kendiliğinden birleştirmez ve mevcut dosyaların üz
 - Barkod başlığının gömülü Tesseract OCR ile doğrulanması; şablon veya sabit numara gerektirmez
 - Şablondan bağımsız yuvarlak mühür tespiti ve renk sınıflandırması
 - Taranmış (tek görüntü) ve dijital olarak oluşturulmuş PDF'lerin otomatik ayrımı
+- Belgelerin arasına konan yazısız renkli ayraç sayfalarının (boş veya barkodlu) tanınması;
+  ayraçlar hiçbir zaman kaydedilmez, isteğe bağlı olarak önizlemede gösterilir
 
 **İş akışı**
 - Elle PDF ekleme veya bir ya da daha fazla giriş klasörünün otomatik izlenmesi

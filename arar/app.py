@@ -11,7 +11,7 @@ import uuid
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from PIL import Image, ImageTk
-from .models import Settings, apply_stamp_rule, build_groups
+from .models import Settings, apply_stamp_rule, build_groups, opens_pdf
 from .detection import analyze_page, list_pages, render_page
 from .offline import local_path
 from .scanning import (ScanStore, ScanWorker, approval_problem, archive_approved, archive_committed, decode_pages,
@@ -28,7 +28,7 @@ AMBER='#aa6910'
 GREEN='#16803d'
 RED='#c62828'
 BLUE='#1f66c1'
-STATE_LABELS={'pending':'Bekliyor','cover':'Kapak','attachment':'Devam','review':'İncele'}
+STATE_LABELS={'pending':'Bekliyor','cover':'Kapak','attachment':'Devam','review':'İncele','separator':'Ayraç'}
 STAMP_LABELS={'none':'Bulunamadı','blue':'Mavi mühür','black':'Siyah mühür',
               'faint':'Soluk / renksiz mühür','mixed':'Birden fazla mühür türü'}
 
@@ -262,6 +262,7 @@ class ArarApp:
         self.page_tree.tag_configure('attachment',foreground=GREEN,background='#edf8f0')
         self.page_tree.tag_configure('review',foreground=RED,background='#fff0f0')
         self.page_tree.tag_configure('pending',foreground=MUTED)
+        self.page_tree.tag_configure('separator',foreground=MUTED,background='#eef1f5')
         self.page_tree.bind('<<TreeviewSelect>>',self._page_selected)
 
         center=tk.Frame(body,bg=WHITE,highlightbackground=LINE,highlightthickness=1)
@@ -340,6 +341,8 @@ class ArarApp:
         self.cover_btn.pack(fill='x',pady=(0,6))
         self.attach_btn=ttk.Button(actions,text='Devam sayfası olarak işaretle',command=self.approve_attachment)
         self.attach_btn.pack(fill='x',pady=(0,6))
+        self.separator_btn=ttk.Button(actions,text='Ayraç sayfası olarak işaretle',command=self.approve_separator)
+        self.separator_btn.pack(fill='x',pady=(0,6))
         self.reset_btn=ttk.Button(actions,text='Otomatik karara dön',command=self.reset_decision)
         self.reset_btn.pack(fill='x')
         tk.Frame(right,bg=LINE,height=1).grid(row=5,column=0,sticky='ew',padx=16,pady=(0,10))
@@ -794,7 +797,7 @@ class ArarApp:
         if selection:
             active=self.source_list.index('active')
             source=self.sources[active if active in selection else selection[-1]]
-            index=next((i for i,p in enumerate(self.pages) if p.source==source),None)
+            index=next((i for i,p in enumerate(self.pages) if p.source==source and self._listed(p)),None)
             if index is not None:
                 self.page_tree.selection_set(str(index))
                 self.page_tree.see(str(index))
@@ -921,7 +924,7 @@ class ArarApp:
     def _inspector(self,reset_barcode=False):
         page=self.pages[self.selected] if self.selected is not None and self.selected<len(self.pages) else None
         can_review=self._can_review_selected()
-        for button in (self.cover_btn,self.attach_btn,self.reset_btn):
+        for button in (self.cover_btn,self.attach_btn,self.separator_btn,self.reset_btn):
             button.configure(state='normal' if can_review else 'disabled')
         self.barcode_entry.configure(state='normal' if can_review else 'disabled')
         if not page:
@@ -934,7 +937,8 @@ class ArarApp:
             return
         state=page.effective_state
         label=STATE_LABELS[state]+(' • Onaylandı' if page.decision else '')
-        self.state_label.configure(text=label,fg=TEAL if state=='cover' else AMBER if state=='review' else TEXT)
+        self.state_label.configure(text=label,fg=TEAL if state=='cover' else AMBER if state=='review'
+                                   else MUTED if state=='separator' else TEXT)
         self.reason_label.configure(text=('Kullanıcı kararı uygulandı.\n' if page.decision else '')+page.reason)
         self.stamp_label.configure(text=STAMP_LABELS[page.stamp])
         key=(page.source,page.index)
@@ -951,12 +955,18 @@ class ArarApp:
             self.source_list.insert('end',f'{Path(source).name}  ({count} sayfa)')
         self.page_tree.delete(*self.page_tree.get_children())
         for i,page in enumerate(self.pages):
-            self._update_row(i,page,sort=False)
+            self._update_row(i,page,sort=False,append=True)
         self._sort_page_rows()
         self._set_busy(self.busy)
         self._refresh_summary()
-        if self.pages and self.selected is None:
-            self.page_tree.selection_set('0')
+        rows=self.page_tree.get_children()
+        if rows and (self.selected is None or not self.page_tree.exists(str(self.selected))):
+            self.selected=None
+            self.page_tree.selection_set(rows[0])
+
+    def _listed(self,page):
+        """Whether the page has a row: separator sheets only when the setting shows them."""
+        return self.settings.show_separators or page.effective_state!='separator'
 
     def sort_pages(self,column):
         if column not in ('id','page','state','number'):
@@ -984,11 +994,22 @@ class ArarApp:
                 return STATE_LABELS[page.effective_state].casefold()
             return tuple((1,int(part)) if part.isdigit() else (0,part.casefold())
                          for part in re.split(r'(\d+)',page.number))
-        ordered=sorted(range(len(self.pages)),key=key,reverse=self.page_sort_reverse)
+        listed=[i for i in range(len(self.pages)) if self.page_tree.exists(str(i))]
+        ordered=sorted(listed,key=key,reverse=self.page_sort_reverse)
         for position,index in enumerate(ordered):
             self.page_tree.move(str(index),'',position)
 
-    def _update_row(self,i,page,*,sort=True):
+    def _update_row(self,i,page,*,sort=True,append=False):
+        """Show page i in the list, or take its row away while it is a hidden separator.
+
+        append: rows are being added in page order, so a new row goes last.
+        """
+        if not self._listed(page):
+            if self.page_tree.exists(str(i)):
+                self.page_tree.delete(str(i))
+                if self.selected==i:
+                    self._select_after(i)
+            return
         state=page.effective_state
         mark='✓ ' if state in ('cover','attachment') else '! ' if state=='review' else ''
         values=(str(i+1),mark+str(page.index+1),STATE_LABELS[state]+(' *' if page.decision else ''),page.number or '—')
@@ -996,9 +1017,28 @@ class ArarApp:
         if self.page_tree.exists(str(i)):
             self.page_tree.item(str(i),values=values,tags=(page.effective_state,))
         else:
-            self.page_tree.insert('','end',iid=str(i),values=values,tags=(page.effective_state,))
-        if sort and self.page_sort_column in ('state','number') and old_values!=values:
+            rows=() if append else self.page_tree.get_children()
+            position=next((n for n,row in enumerate(rows) if int(row)>i),'end')
+            self.page_tree.insert('',position,iid=str(i),values=values,tags=(page.effective_state,))
+            if self.page_sort_column is not None:
+                old_values=None
+        if sort and (old_values is None or self.page_sort_column in ('state','number') and old_values!=values):
             self._sort_page_rows()
+
+    def _select_after(self,index):
+        """Move the selection on from a page whose row was hidden."""
+        # Not a user choice: clearing self.selected keeps this from counting
+        # as the user's own review interaction.
+        self.selected=None
+        rows=self.page_tree.get_children()
+        following=next((row for row in rows if int(row)>index),rows[-1] if rows else None)
+        if following is not None:
+            self.page_tree.selection_set(following)
+            self.page_tree.see(following)
+        else:
+            self.preview_data=None
+            self._inspector()
+            self._draw_preview()
 
     def _refresh_summary(self):
         groups,unassigned=build_groups(self.pages,self.settings.grouping)
@@ -1011,6 +1051,7 @@ class ArarApp:
             self.group_tree.insert('','end',iid=str(i),values=(group.number+'.pdf',len(group.pages)))
         pending=sum(p.effective_state=='pending' for p in self.pages)
         waiting=sum(p.effective_state=='attachment' for p in unassigned)
+        separators=sum(p.effective_state=='separator' for p in self.pages)
         hints=[]
         if review:
             hints.append(f'{review} sayfa inceleme bekliyor.')
@@ -1018,8 +1059,10 @@ class ArarApp:
             hints.append(f'{pending} sayfa analiz bekliyor.')
         if waiting:
             hints.append(f'{waiting} devam sayfası henüz belgeye atanmadı.')
-        self.group_hint.configure(text=' '.join(hints) if hints else
-                                  'Belge satırına çift tıklayarak sayfaları görün.')
+        if separators:
+            hints.append(f'{separators} ayraç sayfası atlandı; kaydedilmez.')
+        self.group_hint.configure(text=' '.join(hints) if review or pending or waiting else
+                                  ' '.join(hints+['Belge satırına çift tıklayarak sayfaları görün.']))
         self.output_label.configure(text='Ana arşiv: '+self.settings.archive_dir)
         problem=self._export_problem()
         self.export_btn.configure(state='disabled' if problem else 'normal')
@@ -1055,9 +1098,14 @@ class ArarApp:
         while start>0 and self.pages[start-1].source==self.pages[first].source:
             start-=1
         cut=start
+        previous=None
         for i in range(start,first):
-            if self.pages[i].effective_state=='cover' and (i==start or self.pages[i-1].effective_state!='cover'):
+            state=self.pages[i].effective_state
+            if state=='separator':
+                continue  # passed over in grouping, so it does not end a run of covers
+            if state=='cover' and previous!='cover':
                 cut=i
+            previous=state
         return self.pages[:cut]
 
     def _export_problem(self):
@@ -1128,7 +1176,7 @@ class ArarApp:
         review_plain=self.settings.review_plain_stamp
         pause_setting=self.settings.pause_on_cover_or_review
         def work():
-            previous=snapshot[start-1] if start else None
+            previous=next((p for p in reversed(snapshot[:start]) if p.effective_state!='separator'),None)
             paused=None
             for i,page in enumerate(snapshot[start:],start):
                 if self.cancel.is_set():
@@ -1137,7 +1185,8 @@ class ArarApp:
                     analyze_page(page,self.cancel,stamp_threshold=stamp_threshold,
                                  scan_stamp_threshold=scan_stamp_threshold,
                                  review_missing_stamp=review_missing_stamp,
-                                 faint_blue_as_blue=faint_blue_as_blue)
+                                 faint_blue_as_blue=faint_blue_as_blue,
+                                 first_page=opens_pdf(snapshot,i))
                 except Exception as exc:
                     page.state,page.reason='review','Sayfa işlenemedi: '+str(exc)
                 if self.cancel.is_set():
@@ -1151,6 +1200,8 @@ class ArarApp:
                 # following page of the same PDF, or a page needing review. The user
                 # can then save and handle (staple) the finished documents.
                 state=page.effective_state
+                if state=='separator':
+                    continue  # passed over: neither a document boundary nor a following page
                 new_cover=(previous is not None and previous.source==page.source
                            and previous.effective_state=='attachment' and state=='cover')
                 if pause_setting and i+1<len(snapshot) and (new_cover or state=='review'
@@ -1191,6 +1242,14 @@ class ArarApp:
             return
         page=self.pages[self.selected]
         page.decision='attachment'
+        self._decision_changed()
+
+    def approve_separator(self):
+        if not self._can_review_selected():
+            return
+        page=self.pages[self.selected]
+        page.decision='separator'
+        page.first_page_error=False
         self._decision_changed()
 
     def reset_decision(self):
@@ -1335,6 +1394,13 @@ class ArarApp:
         ttk.Checkbutton(general,text='Kapak veya kapak olabilecek sayfa bulununca taramayı durdur',variable=pause_new).pack(anchor='w',padx=20)
         self.label(general,'Devam sayfasından sonra kapak ya da inceleme sayfası gelince tarama durur. Tamamlanan '
                    'belgeleri Onayla ve kaydet ile kaydedip zımbalama vb. yapabilir, Taramaya devam et ile sürdürebilirsiniz.',
+                   size=9,color=MUTED,justify='left',wraplength=555).pack(anchor='w',padx=20,pady=(4,0))
+        self.label(general,'Ayraç sayfaları',size=12,bold=True).pack(anchor='w',padx=20,pady=(12,6))
+        show_separators=tk.BooleanVar(value=self.settings.show_separators)
+        ttk.Checkbutton(general,text='Ayraç sayfalarını sayfa listesinde ve önizlemede göster',
+                        variable=show_separators).pack(anchor='w',padx=20)
+        self.label(general,'Taramada belgelerin arasına konan yazısız renkli sayfalar (boş veya yalnızca barkodlu) '
+                   'belgelere eklenmez ve hiçbir zaman kaydedilmez. Bu seçenek yalnızca görünmelerini belirler.',
                    size=9,color=MUTED,justify='left',wraplength=555).pack(anchor='w',padx=20,pady=(4,0))
 
         self.label(accuracy,'Mühür eşleşme eşiği',size=17,bold=True).pack(anchor='w',padx=20,pady=(18,12))
@@ -1494,7 +1560,7 @@ class ArarApp:
                 updated=replace(self.settings,grouping=grouping.get(),confirm_cover=confirm_cover.get(),
                     notify_analysis_done=notify_done.get(),pause_on_cover_or_review=pause_new.get(),stamp_threshold=stamp,
                     scan_stamp_threshold=scan,
-                    faint_blue_as_blue=faint_blue.get(),
+                    faint_blue_as_blue=faint_blue.get(),show_separators=show_separators.get(),
                     review_missing_stamp=review_missing.get(),
                     review_mixed_stamp=review_mixed.get(),review_plain_stamp=review_plain.get(),
                     examples_dir=examples_dir.get(),
@@ -1506,8 +1572,11 @@ class ArarApp:
                 return
             if updated.grouping!=self.settings.grouping:
                 self.scan_problems.clear()  # Cached save problems depend on the grouping.
+            rows_changed=updated.show_separators!=self.settings.show_separators
             self.settings=updated
             dialog.destroy()
+            if rows_changed:
+                self._refresh()
             self._refresh_summary()
             self.status_var.set('Ayarlar kaydedildi.')
         def restore_defaults():
@@ -1519,6 +1588,7 @@ class ArarApp:
                 (notify_done,defaults.notify_analysis_done),(pause_new,defaults.pause_on_cover_or_review),
                 (review_missing,defaults.review_missing_stamp),
                 (faint_blue,defaults.faint_blue_as_blue),
+                (show_separators,defaults.show_separators),
                 (review_mixed,defaults.review_mixed_stamp),(review_plain,defaults.review_plain_stamp),
                 (stamp_value,defaults.stamp_threshold),(scan_value,defaults.scan_stamp_threshold),
                 (examples_dir,defaults.examples_dir),

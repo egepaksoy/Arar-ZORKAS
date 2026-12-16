@@ -45,6 +45,8 @@ def export_groups(groups,output_dir):
             for group in groups:
                 if not group.pages or not group.number:
                     raise ValueError('Her belgenin kapak numarası ve sayfaları olmalı.')
+                if any(page.effective_state=='separator' for page in group.pages):
+                    raise ValueError('Ayraç sayfaları belgelere eklenemez.')
                 writer=PdfWriter()
                 for page in group.pages:
                     source=local_path(page.source,must_exist=True)

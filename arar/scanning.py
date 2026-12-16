@@ -14,7 +14,7 @@ import uuid
 
 from .detection import analyze_page, list_pages
 from .exporter import export_groups, safe_filename
-from .models import Evidence, PageResult, ROOT, apply_stamp_rule, build_groups
+from .models import Evidence, PageResult, ROOT, apply_stamp_rule, build_groups, opens_pdf
 from .offline import local_path
 
 
@@ -274,7 +274,8 @@ class ScanWorker:
                 analyze_page(page,self.stop,stamp_threshold=settings.stamp_threshold/100,
                              scan_stamp_threshold=settings.scan_stamp_threshold/100,
                              review_missing_stamp=settings.review_missing_stamp,
-                             faint_blue_as_blue=settings.faint_blue_as_blue)
+                             faint_blue_as_blue=settings.faint_blue_as_blue,
+                             first_page=opens_pdf(pages,number))
                 if self.interrupted(job):
                     return
                 apply_stamp_rule(page,settings.review_mixed_stamp,settings.review_plain_stamp)
