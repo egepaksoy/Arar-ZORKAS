@@ -30,6 +30,7 @@ açıklar. Kurulum için [Kurulum ve Dağıtım](KURULUM_VE_DAGITIM.md) belgesin
 | **Devam sayfası** | Bir kapağa bağlanan ve aynı belgeye eklenen sayfa. |
 | **İnceleme** | Otomatik karar verilemeyen, kullanıcı kararı bekleyen sayfa. |
 | **Ayraç sayfası** | Taramada belgelerin arasına konan, yazı içermeyen renkli sayfa (boş veya yalnızca barkodlu). Hiçbir belgeye eklenmez ve kaydedilmez. |
+| **İptal sayfası** | Daha önce kapağı gelmiş bir Receiving Report'un aynı barkod ve mavi mühürle ikinci kez gelen sayfası. Aynı barkoda sahip yalnızca bir kapak olabilir; kaldırılırsa kaydedilmez. |
 | **Çalışma alanı** | O an açık olan PDF'lerin sayfaları ve verilen kararlar. |
 | **Tarama** | Otomatik izlenen bir giriş klasörüne gelen ve kuyruğa alınan PDF. |
 | **Ana arşiv** | Onaylanan belgelerin kaydedildiği klasör (yerel disk veya ağ paylaşımı). |
@@ -193,6 +194,7 @@ Bekleyen işler varken `.arar/` klasörünü silmeyin.
 | "RECEIVING REPORT NO" başlığı var, barkod okunamadı | İnceleme |
 | Aynı sayfada birden fazla farklı Receiving Report numarası | İnceleme |
 | Yazı içermeyen **renkli** sayfa (boş veya yalnızca barkodlu) | Ayraç sayfası; kaydedilmez |
+| Önceki bir kapakla **aynı** Receiving Report barkodu ve yalnızca mavi mühür | İptal sayfası: sorulur, kaldırılır veya tutulur (*Mühür kararları* ayarı) |
 | Receiving Report barkodu yok | Devam sayfası |
 | PDF'in **ilk sayfasında** ne barkod ne mühür var | Hata; o dosyanın analizi durur |
 
@@ -231,6 +233,32 @@ rakamlar) taşıyabilir.
   taramada yalnızca beyazdan belirgin şekilde koyu kâğıtlar (ör. turuncu, yeşil) ayraç
   olarak tanınır; sarı gibi açık renkler tanınmayabilir.
 
+### İptal sayfaları (aynı barkodlu ikinci kapak)
+
+Aynı Receiving Report numarasına sahip yalnızca bir kapak olabilir. Bir kapaktan sonra aynı
+barkod ve mavi mühürle ikinci bir sayfa gelirse bu sayfa kapak olmaz; **iptal sayfası**
+sayılır. Ne yapılacağı **Ayarlar → Mühür kararları → Aynı barkodlu ikinci kapak** ayarına
+bağlıdır:
+
+| Seçenek | Davranış |
+| --- | --- |
+| **Her seferinde uyar ve sor** *(varsayılan)* | Analiz o sayfada durur ve pencerenin ortasında bir uyarı açılır: **Sayfayı kaldır**, **Devam sayfası olarak tut** veya **Sonra karar ver**. Hangisi seçilirse seçilsin analiz kendiliğinden devam eder. *Sonra karar ver* seçilirse sayfa **İncele** durumunda kalır; karar verilene kadar kayıt yapılamaz ve karar daha sonra sağdaki panelden verilir. |
+| **Otomatik kaldır** | Sayfa sorulmadan **İptal** durumunu alır; hiçbir belgeye eklenmez ve kaydedilmez. |
+| **Otomatik tut** | Sayfa sorulmadan devam sayfası olur ve bulunduğu belgede kalır. |
+
+- Kaldırılan sayfa listede **İptal** durumuyla görünmeye devam eder; sağ paneldeki not kaç
+  iptal sayfasının kaldırıldığını yazar. Kaynak PDF değişmez; sayfa yalnızca kaydedilen
+  PDF'lere eklenmez.
+- Karar her zaman sağdaki panelden değiştirilebilir: **İptal sayfası olarak işaretle**,
+  **Devam sayfası olarak işaretle** veya **Otomatik karara dön**. **İptal sayfası olarak
+  işaretle** herhangi bir sayfayı kayıttan çıkarmak için de kullanılabilir.
+- Kontrol, çalışma alanındaki tüm sayfalarda yapılır; aynı numara başka bir PDF'te daha önce
+  kapak olarak geldiyse de sayfa iptal sayfası sayılır.
+- Otomatik izlenen taramalarda *sor* seçeneğinde tarama **Onay bekliyor** durumunda kalır;
+  tarama açıldığında aynı uyarı gösterilir.
+- Bir sayfa elle kapak yapılırken aynı numarayla başka bir kapak varsa uyarı verilir;
+  yine de onaylanırsa ikinci belge `_02` ekiyle ayrı kaydedilir.
+
 ## 6. Belge gruplama
 
 **Ayarlar → İşlem ayarları → Belge gruplama** bölümünde iki kural vardır:
@@ -243,7 +271,7 @@ rakamlar) taşıyabilir.
 Örnek: `K1, K2, D, D, K3, D` sırasında ilk kuralla `K1`, `K2+D+D`, `K3+D`;
 ikinci kuralla `K1+D+D`, `K2+D+D`, `K3+D` belgeleri oluşur.
 
-Ayraç sayfaları gruplamada atlanır: `K1, Ayraç, K2, D` sırası `K1, K2, D` gibi işlenir.
+Ayraç ve iptal sayfaları gruplamada atlanır: `K1, Ayraç, K2, D` sırası `K1, K2, D` gibi işlenir.
 
 Farklı kaynak PDF'ler hiçbir zaman birleştirilmez. Bir kapağa bağlanamayan veya karar
 bekleyen sayfa varken kayıt yapılamaz; sayfalar sessizce atılmaz.
@@ -329,6 +357,7 @@ eşiğin geçerli olduğunu otomatik seçer.
 | Soluk mavi mühürleri mavi olarak işle | Kapalı | Mavi renk içeren soluk mühürleri mavi sayar; siyah ve gri mühürler etkilenmez |
 | Mavi + renksiz mühür birlikteyse incelemeye al | Açık | Kapalıysa sayfa doğrudan devam sayfası olur |
 | Yalnızca renksiz mühür varsa incelemeye al | Açık | Siyah veya soluk mühür için geçerlidir; kapalıysa sayfa devam sayfası olur |
+| Aynı barkodlu ikinci kapak (iptal sayfası) | Her seferinde uyar ve sor | Otomatik kaldır veya otomatik tut seçilebilir; bkz. [İptal sayfaları](#iptal-sayfaları-aynı-barkodlu-ikinci-kapak) |
 
 Bu kurallar yalnızca Receiving Report barkodu bulunan sayfalara uygulanır ve sayfanın
 PDF içindeki konumundan bağımsızdır.
@@ -355,6 +384,7 @@ taramaların otomatik kaydı. Bkz. [Otomatik klasör izleme](#4-otomatik-klasör
 | Taramayı açamıyorum | Analizi süren tarama açılamaz; elle eklenmiş PDF'ler varsa önce kaydedin veya temizleyin. |
 | Mühür yanlış bulunuyor veya kaçıyor | Önizlemedeki mühür değerine bakarak [Mühür doğruluğu](#mühür-doğruluğu) eşiğini ayarlayın. |
 | Ayraç sayfası belgeye eklendi veya bir belge sayfası ayraç sanıldı | **Ayraç sayfalarını göster** ayarını açın, sayfayı seçip sağdaki panelden doğru kararı verin. |
+| "İptal sayfası bulundu" uyarısı | Aynı Receiving Report kapağı ikinci kez geldi. Sayfa tekrar taranmışsa **Sayfayı kaldır**, belgenin parçasıysa **Devam sayfası olarak tut** seçin. |
 | Kaynak PDF değişmiş uyarısı | Dosya analizden sonra değiştirilmiştir; kaldırıp yeniden ekleyin. |
 
 Kapsam dışı: doğrudan tarayıcı cihazı bağlantısı, parola korumalı PDF'ler ve belgenin tam

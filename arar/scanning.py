@@ -14,7 +14,7 @@ import uuid
 
 from .detection import analyze_page, list_pages
 from .exporter import export_groups, safe_filename
-from .models import Evidence, PageResult, ROOT, apply_stamp_rule, build_groups, opens_pdf
+from .models import Evidence, PageResult, ROOT, apply_duplicate_rule, apply_stamp_rule, build_groups, opens_pdf
 from .offline import local_path
 
 
@@ -279,6 +279,7 @@ class ScanWorker:
                 if self.interrupted(job):
                     return
                 apply_stamp_rule(page,settings.review_mixed_stamp,settings.review_plain_stamp)
+                apply_duplicate_rule(pages,number,settings.duplicate_cover)
                 if page.first_page_error:
                     break
             if self.interrupted(job):
@@ -388,6 +389,10 @@ def approval_problem(status,pages,error='',*,grouping='shared',reviewing=False):
     if unassigned_in('pending'):
         items=unassigned_in('pending')
         return f'{len(items)} sayfa henüz analiz edilmedi (ID {listed(items)}). Analizin bitmesini bekleyin.'
+    duplicates=[page for page in unassigned_in('review') if page.duplicate_cover]
+    if duplicates:
+        return (f'{len(duplicates)} sayfa aynı Receiving Report numarasıyla ikinci kez kapak olarak geldi '
+                f'(ID {listed(duplicates)}). {go} iptal sayfası olarak kaldırın veya devam sayfası olarak tutun.')
     if unassigned_in('review'):
         items=unassigned_in('review')
         return f'{len(items)} sayfa karar bekliyor (ID {listed(items)}). {go} karar verin.'

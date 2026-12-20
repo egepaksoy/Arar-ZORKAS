@@ -847,7 +847,9 @@ class DesktopTests(unittest.TestCase):
         def analyze(result,cancel,**kwargs):
             state=states[result.index]
             cover=state=='cover'
-            result.barcode=f'R{result.index}' if cover else ''
+            # Unique per PDF: the same number twice would be a second cover (rule 7).
+            other='' if result.source==self.app.sources[0] else '-'+Path(result.source).stem
+            result.barcode=f'R{result.index}{other}' if cover else ''
             result.target_found=cover
             result.stamp='blue' if cover else 'none'
             result.state=state
@@ -1284,3 +1286,190 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(self.app.page_tree.get_children(),('1',))
         self.assertEqual(self.app.selected,1)
         self.assertEqual([group.number for group in build_groups(self.app.pages)[0]],['B'])
+
+    def duplicate_analysis(self,count=4):
+        """Pages 0 and 1 are blue-stamped covers of RR-1; the rest follow."""
+        self.load_documents(['']*count)
+        def analyze(result,cancel,**kwargs):
+            cover=result.index<2
+            result.state='cover' if cover else 'attachment'
+            result.barcode='RR-1' if cover else ''
+            result.target_found=cover
+            result.stamp='blue' if cover else 'none'
+            return result
+        return analyze
+
+    def test_second_cover_stops_analysis_and_removing_it_continues(self):
+        analyze=self.duplicate_analysis()
+        asked=[]
+        def ask(page,index):
+            asked.append(index)
+            self.assertTrue(self.app.page_tree.exists(str(index)))
+            self.assertEqual(self.app.page_tree.selection(),(str(index),))
+            # Analysis waits at the second cover: later pages are not analyzed yet.
+            self.assertEqual([p.state for p in self.app.pages],['cover','review','pending','pending'])
+            return 'remove'
+        with patch('arar.app.analyze_page',side_effect=analyze), \
+                patch.object(self.app,'_ask_duplicate',side_effect=ask), \
+                patch('arar.app.messagebox.showinfo') as notice:
+            self.app.analyze()
+            self.pump_until(lambda:not self.app.busy and self.app.pages[-1].state!='pending')
+        notice.assert_not_called()
+        self.assertEqual(asked,[1])
+        self.assertEqual([p.effective_state for p in self.app.pages],['cover','cancelled','attachment','attachment'])
+        self.assertEqual(self.app.page_tree.item('1','values')[2],'İptal *')
+        self.assertEqual(self.app.page_tree.item('1','tags'),('cancelled',))
+        self.assertIn('1 iptal sayfası kaldırıldı',self.app.group_hint.cget('text'))
+        groups,unassigned=build_groups(self.app.pages)
+        self.assertEqual(([[p.index for p in g.pages] for g in groups],unassigned),([[0,2,3]],[]))
+        archive=Path(self.temp.name)/'archive'
+        self.app.settings.archive_dir=str(archive)
+        with patch('arar.app.messagebox.showinfo'):
+            self.app.export()
+            self.pump_until(lambda:not self.app.busy)
+        from pypdf import PdfReader
+        saved=list(archive.rglob('*.pdf'))
+        self.assertEqual([path.name for path in saved],['RR-1.pdf'])
+        self.assertEqual(len(PdfReader(saved[0]).pages),3)
+
+    def test_deciding_later_goes_on_with_analysis_and_blocks_saving(self):
+        # Covers RR-1 and RR-2 each arrive twice.
+        self.load_documents(['']*6)
+        numbers=['RR-1','RR-1','','RR-2','RR-2','']
+        def analyze(result,cancel,**kwargs):
+            number=numbers[result.index]
+            result.state='cover' if number else 'attachment'
+            result.barcode=number
+            result.target_found=bool(number)
+            result.stamp='blue' if number else 'none'
+            return result
+        asked=[]
+        def ask(page,index):
+            asked.append(index)
+            return ''
+        with patch('arar.app.analyze_page',side_effect=analyze), \
+                patch.object(self.app,'_ask_duplicate',side_effect=ask):
+            self.app.analyze()
+            self.pump_until(lambda:not self.app.busy and self.app.pages[-1].state!='pending')
+        # Each second cover is asked about once; an earlier "later" is not asked again.
+        self.assertEqual(asked,[1,4])
+        self.assertEqual([p.state for p in self.app.pages],
+                         ['cover','review','attachment','cover','review','attachment'])
+        self.assertEqual(str(self.app.export_btn.cget('state')),'disabled')
+        self.assertIn('ikinci kez kapak',self.app.export_note.cget('text'))
+        self.assertIn('ID 2, 5',self.app.export_note.cget('text'))
+        # Deciding from the panel afterwards settles the documents.
+        for row,button in (('1',self.app.attach_btn),('4',self.app.cancel_btn)):
+            self.app.page_tree.selection_set(row)
+            self.root.update()
+            button.invoke()
+        groups,unassigned=build_groups(self.app.pages)
+        self.assertEqual(([[p.index for p in g.pages] for g in groups],unassigned),([[0,1,2],[3,5]],[]))
+        self.assertEqual(str(self.app.export_btn.cget('state')),'normal')
+
+    def test_automatic_setting_removes_without_asking(self):
+        self.app.settings.duplicate_cover='remove'
+        analyze=self.duplicate_analysis()
+        with patch('arar.app.analyze_page',side_effect=analyze), \
+                patch.object(self.app,'_ask_duplicate') as ask:
+            self.app.analyze()
+            self.pump_until(lambda:not self.app.busy)
+        ask.assert_not_called()
+        self.assertEqual([p.effective_state for p in self.app.pages],['cover','cancelled','attachment','attachment'])
+        self.assertEqual(self.app.page_tree.item('1','values')[2],'İptal')
+        self.app.page_tree.selection_set('1')
+        self.root.update()
+        self.assertIn('Ayar gereği kaldırıldı',self.app.reason_label.cget('text'))
+        # The user can still keep it.
+        self.app.attach_btn.invoke()
+        self.assertEqual(len(build_groups(self.app.pages)[0][0].pages),4)
+
+    def test_cancel_button_and_second_manual_cover_warning(self):
+        self.app.pages[0].state,self.app.pages[0].barcode='cover','A'
+        self.app.pages[1].state='attachment'
+        self.app._refresh()
+        self.app.page_tree.selection_set('1')
+        self.root.update()
+        self.app.barcode_var.set('A')
+        with patch('arar.app.messagebox.askyesno',return_value=False) as question:
+            self.app.cover_btn.invoke()
+        self.assertIn('zaten var (ID 1)',question.call_args.args[1])
+        self.assertEqual(self.app.pages[1].decision,'')
+        self.app.cancel_btn.invoke()
+        self.root.update()
+        self.assertEqual(self.app.pages[1].decision,'cancelled')
+        self.assertEqual(self.app.page_tree.get_children(),('0','1'))
+        self.assertEqual([len(g.pages) for g in build_groups(self.app.pages)[0]],[1])
+
+    def test_opening_a_scan_with_a_second_cover_asks_about_it(self):
+        source=Path(self.pdf('scan.pdf',3))
+        stat=source.stat()
+        store=self.app.scan_store
+        job_id=store.enqueue(source,'Tarama_1',(stat.st_size,stat.st_mtime_ns))
+        job=store.get(job_id)
+        pages=[PageResult(job['snapshot'],0,state='cover',barcode='RR-1',target_found=True,stamp='blue'),
+               PageResult(job['snapshot'],1,state='review',barcode='RR-1',target_found=True,stamp='blue',
+                          duplicate_cover=True),
+               PageResult(job['snapshot'],2,state='attachment')]
+        store.update(job_id,status='review',pages=encode_pages(pages))
+        self.app.pages=[]
+        self.app._refresh()
+        with patch.object(self.app,'_ask_duplicate',return_value='keep') as ask:
+            self.app.open_scan(automatic=True)
+        ask.assert_called_once()
+        self.assertEqual(self.app.pages[1].decision,'attachment')
+        self.assertEqual(self.app._export_problem(),'')
+
+    def test_duplicate_cover_setting_is_offered_and_saved(self):
+        with patch('arar.models.ROOT',Path(self.temp.name)):
+            self.app.show_settings()
+            self.root.update()
+            dialog=next(widget for widget in self.root.winfo_children() if isinstance(widget,tk.Toplevel))
+            notebook=next(widget for widget in dialog.winfo_children() if widget.winfo_class()=='TNotebook')
+            notebook.select(2)
+            self.root.update()
+            decisions=dialog.nametowidget(notebook.tabs()[2])
+            options={widget.cget('text'):widget for widget in self.descendants(decisions)
+                     if widget.winfo_class()=='TRadiobutton'}
+            self.assertTrue(options['Her seferinde uyar ve sor'].instate(['selected']))
+            for widget in decisions.winfo_children():
+                self.assertLessEqual(widget.winfo_y()+widget.winfo_height(),decisions.winfo_height())
+            options['Otomatik kaldır (belgelere eklenmez, kaydedilmez)'].invoke()
+            next(widget for widget in self.descendants(dialog) if widget.winfo_class()=='TButton'
+                 and widget.cget('text')=='Ayarları kaydet').invoke()
+            self.root.update()
+            self.assertEqual(Settings.load().duplicate_cover,'remove')
+        self.assertEqual(self.app.settings.duplicate_cover,'remove')
+
+    def test_duplicate_dialog_returns_the_chosen_button(self):
+        page=PageResult(str(self.source),1,state='review',barcode='RR-1',duplicate_cover=True)
+        for text,expected in (('Sayfayı kaldır','remove'),('Devam sayfası olarak tut','keep'),('Sonra karar ver','')):
+            with self.subTest(text):
+                def press():
+                    dialog=next(widget for widget in self.root.winfo_children() if isinstance(widget,tk.Toplevel))
+                    self.assertEqual(dialog.title(),'Aynı barkodlu ikinci kapak')
+                    labels=' '.join(widget.cget('text') for widget in self.descendants(dialog)
+                                    if widget.winfo_class()=='Label')
+                    self.assertIn('RR-1',labels)
+                    self.assertIn('ID 2',labels)
+                    next(widget for widget in self.descendants(dialog) if widget.winfo_class()=='TButton'
+                         and widget.cget('text')==text).invoke()
+                self.root.after(50,press)
+                self.assertEqual(self.app._ask_duplicate(page,1),expected)
+
+    def test_duplicate_dialog_opens_in_the_middle_of_the_window(self):
+        self.root.geometry('900x700+40+60')
+        self.root.update()
+        page=PageResult(str(self.source),1,state='review',barcode='RR-1',duplicate_cover=True)
+        centre=[]
+        def press():
+            dialog=next(widget for widget in self.root.winfo_children() if isinstance(widget,tk.Toplevel))
+            dialog.update()
+            centre.append((dialog.winfo_rootx()+dialog.winfo_width()//2,dialog.winfo_rooty()+dialog.winfo_height()//2))
+            next(widget for widget in self.descendants(dialog) if widget.winfo_class()=='TButton'
+                 and widget.cget('text')=='Sonra karar ver').invoke()
+        self.root.after(100,press)
+        self.app._ask_duplicate(page,1)
+        window=(self.root.winfo_rootx()+self.root.winfo_width()//2,self.root.winfo_rooty()+self.root.winfo_height()//2)
+        self.assertLessEqual(abs(centre[0][0]-window[0]),40)
+        self.assertLessEqual(abs(centre[0][1]-window[1]),40)

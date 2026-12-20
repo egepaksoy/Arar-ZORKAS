@@ -47,6 +47,8 @@ def export_groups(groups,output_dir):
                     raise ValueError('Her belgenin kapak numarası ve sayfaları olmalı.')
                 if any(page.effective_state=='separator' for page in group.pages):
                     raise ValueError('Ayraç sayfaları belgelere eklenemez.')
+                if any(page.effective_state=='cancelled' for page in group.pages):
+                    raise ValueError('İptal sayfaları belgelere eklenemez.')
                 writer=PdfWriter()
                 for page in group.pages:
                     source=local_path(page.source,must_exist=True)

@@ -128,7 +128,13 @@ kapak/devam sayfası kararıyla belgeye alabilir.
 
 `detection.analyze_page` bulguları birleştirip sayfa durumunu (`cover`, `attachment`,
 `review`, `separator`) ve gerekçesini üretir; `models.apply_stamp_rule` ise mavi olmayan mühürler için
-kullanıcı ayarlarını uygular. Karar tablosu [Kullanım Kılavuzu](KULLANIM_KILAVUZU.md#5-sayfa-kararları)
+kullanıcı ayarlarını uygular. Ardından `models.apply_duplicate_rule` aynı Receiving Report
+numarasına ikinci kez kapak olamayacağı kuralını uygular: listede daha önce aynı numaralı bir
+kapak varsa sayfa `duplicate_cover` olarak işaretlenir ve `duplicate_cover` ayarına göre
+`review` (sor), `cancelled` (kaldır) veya `attachment` (tut) olur. Bu kontrol sayfa listesinin
+tamamına baktığı için `analyze_page` içinde değil, analiz döngüsünde (`app._run_analysis`,
+`scanning.ScanWorker.analyze`) yapılır. *Sor* seçeneğinde masaüstü analizi o sayfada durur,
+uyarı penceresi kapanınca (karar ertelense de) kaldığı yerden devam eder. Karar tablosu [Kullanım Kılavuzu](KULLANIM_KILAVUZU.md#5-sayfa-kararları)
 belgesindedir. Kullanıcının manuel kararı (`decision`) her zaman otomatik durumun önüne geçer
 ve sonradan gelen analiz sonuçları bu kararı değiştirmez.
 
@@ -137,8 +143,8 @@ ve sonradan gelen analiz sonuçları bu kararı değiştirmez.
 `models.build_groups` sayfaları kaynak sırasıyla dolaşır:
 
 - Kaynak dosya değiştiğinde açık gruplar kapanır; farklı PDF'ler birleştirilmez.
-- Ayraç sayfaları yokmuş gibi atlanır; hiçbir gruba girmez ve sınır oluşturmaz.
-  `exporter.export_groups` ayrıca ayraç içeren bir grubu reddeder.
+- Ayraç ve iptal sayfaları (`SKIPPED_STATES`) yokmuş gibi atlanır; hiçbir gruba girmez ve
+  sınır oluşturmaz. `exporter.export_groups` ayrıca bunları içeren bir grubu reddeder.
 - İnceleme veya analiz bekleyen bir sayfa olası bir belge sınırı olduğundan, sonraki devam
   sayfaları güvenle atanamaz ve atanmamış olarak işaretlenir.
 - `sequential` kuralında her kapak yeni ve tek açık grup olur; `shared` kuralında art arda
@@ -223,6 +229,7 @@ sahiptir; aynı parmak izi ikinci kez kuyruğa alınmaz.
 | --- | --- |
 | `test_core.py` | Ayarlar, gruplama, mühür kuralı, barkod çözme, PDF dışa aktarma, ağ engeli |
 | `test_separators.py` | Ayraç sayfası tespiti, gruplamada atlanması, kayıttan dışlanması, ilk sayfa kontrolü |
+| `test_duplicate_covers.py` | Aynı barkodlu ikinci kapak kuralı: sor/kaldır/tut, gruplama, kayıttan dışlama, tarama kuyruğu |
 | `test_report_ocr.py` | Başlık OCR'ı ve benzer başlıkların reddi |
 | `test_stamps.py` | Mühür tespiti ve renk sınıflandırması |
 | `test_scanning.py` | Klasör izleme, kuyruk durumları, kurtarma ve arşivleme |

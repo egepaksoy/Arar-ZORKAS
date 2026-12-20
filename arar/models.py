@@ -5,6 +5,12 @@ import json
 from .offline import local_path
 
 ROOT = Path(__file__).resolve().parent.parent
+# What to do with a second blue-stamped cover of the same Receiving Report:
+# ask the user, remove it (cancelled page, never saved) or keep it as a
+# following page.
+DUPLICATE_ACTIONS = ('ask', 'remove', 'keep')
+# Pages that belong to no document and are never saved.
+SKIPPED_STATES = ('separator', 'cancelled')
 
 
 @dataclass
@@ -20,6 +26,7 @@ class Settings:
     review_mixed_stamp: bool = True
     review_plain_stamp: bool = True
     show_separators: bool = False
+    duplicate_cover: str = 'ask'
     examples_dir: str = ''
     auto_watch: bool = False
     auto_save_scans: bool = False
@@ -42,6 +49,8 @@ class Settings:
             settings = cls(**{k: v for k, v in data.items() if k in cls.__dataclass_fields__})
             if settings.grouping not in ('shared', 'sequential'):
                 settings.grouping = 'shared'
+            if settings.duplicate_cover not in DUPLICATE_ACTIONS:
+                settings.duplicate_cover = 'ask'
             settings.confirm_cover = bool(settings.confirm_cover)
             settings.notify_analysis_done = bool(settings.notify_analysis_done)
             settings.pause_on_cover_or_review = bool(settings.pause_on_cover_or_review)
@@ -66,6 +75,8 @@ class Settings:
             return cls()
 
     def save(self):
+        if self.duplicate_cover not in DUPLICATE_ACTIONS:
+            raise ValueError('Aynı barkodlu ikinci kapak için geçersiz ayar.')
         for name in ('stamp_threshold', 'scan_stamp_threshold'):
             value = getattr(self, name)
             if type(value) is not int or not 50 <= value <= 99:
@@ -117,14 +128,15 @@ class PageResult:
     barcode: str = ''
     target_found: bool = False
     stamp: str = 'none'
-    state: str = 'pending'  # pending, cover, attachment, review, separator
+    state: str = 'pending'  # pending, cover, attachment, review, separator, cancelled
     reason: str = 'Henüz incelenmedi.'
     evidence: list[Evidence] = field(default_factory=list)
-    decision: str = ''  # cover, attachment, separator, or empty (automatic)
+    decision: str = ''  # cover, attachment, separator, cancelled, or empty (automatic)
     manual_barcode: str = ''
     other_barcodes: list[str] = field(default_factory=list)
     source_signature: tuple[int,int] | None = None
     first_page_error: bool = False
+    duplicate_cover: bool = False  # a second cover of an earlier page's Receiving Report
 
     @property
     def number(self):
@@ -139,7 +151,7 @@ class PageResult:
         if (self.source,self.index)!=(result.source,result.index):
             raise ValueError('Analiz sonucu farklı bir sayfaya ait.')
         for name in ('barcode','target_found','stamp','state','reason','evidence',
-                     'other_barcodes','source_signature','first_page_error'):
+                     'other_barcodes','source_signature','first_page_error','duplicate_cover'):
             setattr(self,name,getattr(result,name))
 
 
@@ -167,6 +179,35 @@ def apply_stamp_rule(page, review_mixed=True, review_plain=True):
     return False
 
 
+def apply_duplicate_rule(pages, i, action='ask'):
+    """Rule 7: one cover per Receiving Report number; True if pages[i] needs a user decision.
+
+    A page that would be a cover (blue stamp) although an earlier page in the
+    list is already the cover of the same number is a cancelled page. action
+    'remove' leaves it out of every document (never saved), 'keep' keeps it as
+    a following page, 'ask' leaves the choice to the user.
+    """
+    page=pages[i]
+    page.duplicate_cover=False
+    if page.state!='cover' or not page.number:
+        return False
+    first=next((n for n,p in enumerate(pages[:i]) if p.effective_state=='cover' and p.number==page.number),None)
+    if first is None:
+        return False
+    page.duplicate_cover=True
+    text=(f'Receiving Report {page.number} numaralı kapak zaten var (ID {first+1}). Aynı barkod ve mavi '
+          'mühürle ikinci kez geldiği için iptal sayfası sayıldı; aynı barkoda sahip yalnızca bir kapak olabilir.')
+    if action=='remove':
+        page.state,page.reason='cancelled',text+' Ayar gereği kaldırıldı; belgelere eklenmez ve kaydedilmez.'
+    elif action=='keep':
+        page.state,page.reason='attachment',text+' Ayar gereği tutuldu; devam sayfası olarak belgede kalır.'
+    else:
+        page.state,page.reason='review',(text+' Kaldırılsın mı (kaydedilmez), yoksa devam sayfası olarak '
+                                         'belgede tutulsun mu? Sağdaki panelden karar verin.')
+        return not page.decision
+    return False
+
+
 def opens_pdf(pages, i):
     """Whether pages[i] is the first page of its PDF, not counting separator sheets.
 
@@ -187,8 +228,8 @@ def build_groups(pages, grouping='shared'):
 
     sequential: each cover starts a new document. shared: the following pages
     after adjacent covers are added to each of those covers' documents.
-    Separator sheets belong to no document and are passed over as if they
-    were not there; they are never saved.
+    Separator sheets and cancelled pages belong to no document and are passed
+    over as if they were not there; they are never saved.
     """
     groups, unassigned = [], []
     source = None
@@ -199,7 +240,7 @@ def build_groups(pages, grouping='shared'):
         if page.source != source:
             source, active, adjacent, blocked = page.source, [], False, False
         state = page.effective_state
-        if state == 'separator':
+        if state in SKIPPED_STATES:
             continue
         if state in ('review', 'pending') or (state == 'cover' and not page.number):
             # A possible document boundary makes following assignments unsafe.

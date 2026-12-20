@@ -11,7 +11,7 @@ import uuid
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from PIL import Image, ImageTk
-from .models import Settings, apply_stamp_rule, build_groups, opens_pdf
+from .models import SKIPPED_STATES, Settings, apply_duplicate_rule, apply_stamp_rule, build_groups, opens_pdf
 from .detection import analyze_page, list_pages, render_page
 from .offline import local_path
 from .scanning import (ScanStore, ScanWorker, approval_problem, archive_approved, archive_committed, decode_pages,
@@ -28,7 +28,8 @@ AMBER='#aa6910'
 GREEN='#16803d'
 RED='#c62828'
 BLUE='#1f66c1'
-STATE_LABELS={'pending':'Bekliyor','cover':'Kapak','attachment':'Devam','review':'İncele','separator':'Ayraç'}
+STATE_LABELS={'pending':'Bekliyor','cover':'Kapak','attachment':'Devam','review':'İncele','separator':'Ayraç',
+              'cancelled':'İptal'}
 STAMP_LABELS={'none':'Bulunamadı','blue':'Mavi mühür','black':'Siyah mühür',
               'faint':'Soluk / renksiz mühür','mixed':'Birden fazla mühür türü'}
 
@@ -263,6 +264,7 @@ class ArarApp:
         self.page_tree.tag_configure('review',foreground=RED,background='#fff0f0')
         self.page_tree.tag_configure('pending',foreground=MUTED)
         self.page_tree.tag_configure('separator',foreground=MUTED,background='#eef1f5')
+        self.page_tree.tag_configure('cancelled',foreground=MUTED,background='#f6eeee')
         self.page_tree.bind('<<TreeviewSelect>>',self._page_selected)
 
         center=tk.Frame(body,bg=WHITE,highlightbackground=LINE,highlightthickness=1)
@@ -343,6 +345,8 @@ class ArarApp:
         self.attach_btn.pack(fill='x',pady=(0,6))
         self.separator_btn=ttk.Button(actions,text='Ayraç sayfası olarak işaretle',command=self.approve_separator)
         self.separator_btn.pack(fill='x',pady=(0,6))
+        self.cancel_btn=ttk.Button(actions,text='İptal sayfası olarak işaretle',command=self.approve_cancelled)
+        self.cancel_btn.pack(fill='x',pady=(0,6))
         self.reset_btn=ttk.Button(actions,text='Otomatik karara dön',command=self.reset_decision)
         self.reset_btn.pack(fill='x')
         tk.Frame(right,bg=LINE,height=1).grid(row=5,column=0,sticky='ew',padx=16,pady=(0,10))
@@ -699,6 +703,8 @@ class ArarApp:
                             (job['error'] or 'İnceleyip Onayla ve kaydet düğmesine basın.'))
         if self.pages and self.pages[0].first_page_error:
             messagebox.showerror('İlk sayfa kontrolü',self.pages[0].reason,parent=self.root)
+        elif any(page.duplicate_cover and page.state=='review' and not page.decision for page in self.pages):
+            self._prompt_duplicates()
 
     def _explain_scan_not_ready(self):
         job_id=self._selected_scan_id()
@@ -924,7 +930,7 @@ class ArarApp:
     def _inspector(self,reset_barcode=False):
         page=self.pages[self.selected] if self.selected is not None and self.selected<len(self.pages) else None
         can_review=self._can_review_selected()
-        for button in (self.cover_btn,self.attach_btn,self.separator_btn,self.reset_btn):
+        for button in (self.cover_btn,self.attach_btn,self.separator_btn,self.cancel_btn,self.reset_btn):
             button.configure(state='normal' if can_review else 'disabled')
         self.barcode_entry.configure(state='normal' if can_review else 'disabled')
         if not page:
@@ -938,7 +944,7 @@ class ArarApp:
         state=page.effective_state
         label=STATE_LABELS[state]+(' • Onaylandı' if page.decision else '')
         self.state_label.configure(text=label,fg=TEAL if state=='cover' else AMBER if state=='review'
-                                   else MUTED if state=='separator' else TEXT)
+                                   else MUTED if state in SKIPPED_STATES else TEXT)
         self.reason_label.configure(text=('Kullanıcı kararı uygulandı.\n' if page.decision else '')+page.reason)
         self.stamp_label.configure(text=STAMP_LABELS[page.stamp])
         key=(page.source,page.index)
@@ -1052,6 +1058,7 @@ class ArarApp:
         pending=sum(p.effective_state=='pending' for p in self.pages)
         waiting=sum(p.effective_state=='attachment' for p in unassigned)
         separators=sum(p.effective_state=='separator' for p in self.pages)
+        cancelled=sum(p.effective_state=='cancelled' for p in self.pages)
         hints=[]
         if review:
             hints.append(f'{review} sayfa inceleme bekliyor.')
@@ -1061,6 +1068,8 @@ class ArarApp:
             hints.append(f'{waiting} devam sayfası henüz belgeye atanmadı.')
         if separators:
             hints.append(f'{separators} ayraç sayfası atlandı; kaydedilmez.')
+        if cancelled:
+            hints.append(f'{cancelled} iptal sayfası kaldırıldı; kaydedilmez.')
         self.group_hint.configure(text=' '.join(hints) if review or pending or waiting else
                                   ' '.join(hints+['Belge satırına çift tıklayarak sayfaları görün.']))
         self.output_label.configure(text='Ana arşiv: '+self.settings.archive_dir)
@@ -1101,7 +1110,7 @@ class ArarApp:
         previous=None
         for i in range(start,first):
             state=self.pages[i].effective_state
-            if state=='separator':
+            if state in SKIPPED_STATES:
                 continue  # passed over in grouping, so it does not end a run of covers
             if state=='cover' and previous!='cover':
                 cut=i
@@ -1175,8 +1184,9 @@ class ArarApp:
         review_mixed=self.settings.review_mixed_stamp
         review_plain=self.settings.review_plain_stamp
         pause_setting=self.settings.pause_on_cover_or_review
+        duplicate_action=self.settings.duplicate_cover
         def work():
-            previous=next((p for p in reversed(snapshot[:start]) if p.effective_state!='separator'),None)
+            previous=next((p for p in reversed(snapshot[:start]) if p.effective_state not in SKIPPED_STATES),None)
             paused=None
             for i,page in enumerate(snapshot[start:],start):
                 if self.cancel.is_set():
@@ -1192,15 +1202,21 @@ class ArarApp:
                 if self.cancel.is_set():
                     break
                 apply_stamp_rule(page,review_mixed,review_plain)
+                ask=apply_duplicate_rule(snapshot,i,duplicate_action)
                 self.events.put(('page',i,page))
                 if page.first_page_error:
                     self.cancel.set()
+                    break
+                if ask:
+                    # A second cover of the same Receiving Report: wait for the
+                    # user's choice, which also decides the pages after it.
+                    paused=i
                     break
                 # Stop at a page that may start a new document: a cover right after a
                 # following page of the same PDF, or a page needing review. The user
                 # can then save and handle (staple) the finished documents.
                 state=page.effective_state
-                if state=='separator':
+                if state in SKIPPED_STATES:
                     continue  # passed over: neither a document boundary nor a following page
                 new_cover=(previous is not None and previous.source==page.source
                            and previous.effective_state=='attachment' and state=='cover')
@@ -1229,7 +1245,15 @@ class ArarApp:
         if not number:
             messagebox.showwarning('Kapak numarası gerekli','Receiving Report numarasını girin.')
             return
-        if self.settings.confirm_cover and page.state!='cover' and not messagebox.askyesno('Kapak kararını onaylayın',
+        other=next((i for i,p in enumerate(self.pages) if i!=index and p.effective_state=='cover'
+                    and p.number==number),None)
+        if other is not None:
+            if not messagebox.askyesno('Aynı barkodlu kapak',
+                    f'Receiving Report {number} numaralı kapak zaten var (ID {other+1}). Aynı barkoda sahip '
+                    'yalnızca bir kapak olabilir; ikinci kapak ayrı bir PDF (_02) olarak kaydedilir.\n\n'
+                    'Yine de bu sayfayı kapak yapmak istiyor musunuz?',icon='warning',default='no'):
+                return
+        elif self.settings.confirm_cover and page.state!='cover' and not messagebox.askyesno('Kapak kararını onaylayın',
                 page.reason+'\n\nBu sayfayı kullanıcı kararıyla kapak yapmak istiyor musunuz?'):
             return
         page.manual_barcode=number
@@ -1251,6 +1275,84 @@ class ArarApp:
         page.decision='separator'
         page.first_page_error=False
         self._decision_changed()
+
+    def approve_cancelled(self):
+        if not self._can_review_selected():
+            return
+        page=self.pages[self.selected]
+        page.decision='cancelled'
+        page.first_page_error=False
+        self._decision_changed()
+
+    def _ask_duplicate(self,page,index):
+        """Ask what to do with a second cover of the same Receiving Report: 'remove', 'keep' or '' (later)."""
+        dialog=tk.Toplevel(self.root)
+        dialog.withdraw()  # shown once centred, without a flash at the default position
+        dialog.title('Aynı barkodlu ikinci kapak')
+        dialog.configure(bg=WHITE)
+        dialog.resizable(False,False)
+        dialog.transient(self.root)
+        choice=['']
+        def choose(value):
+            choice[0]=value
+            dialog.destroy()
+        dialog.protocol('WM_DELETE_WINDOW',lambda:choose(''))
+        self.label(dialog,'İptal sayfası bulundu',size=14,bold=True).pack(anchor='w',padx=20,pady=(18,8))
+        self.label(dialog,f'ID {index+1} • {Path(page.source).name} • Sayfa {page.index+1}',size=9,
+                   color=MUTED).pack(anchor='w',padx=20)
+        self.label(dialog,f'Receiving Report {page.number} numaralı kapak bu sayfadan önce zaten var. Aynı barkod '
+                   've mavi mühürle ikinci kez geldiği için bu sayfa iptal sayfası sayıldı; aynı barkoda sahip '
+                   'yalnızca bir kapak olabilir.\n\nKaldırılan sayfa belgelere eklenmez ve kaydedilmez. Tutulan '
+                   'sayfa devam sayfası olarak belgede kalır. Kararı sonra sağdaki panelden değiştirebilirsiniz.',
+                   justify='left',wraplength=440).pack(anchor='w',padx=20,pady=(10,14))
+        buttons=tk.Frame(dialog,bg=WHITE)
+        buttons.pack(fill='x',padx=20,pady=(0,18))
+        ttk.Button(buttons,text='Sayfayı kaldır',style='Primary.TButton',
+                   command=lambda:choose('remove')).pack(side='left')
+        ttk.Button(buttons,text='Devam sayfası olarak tut',command=lambda:choose('keep')).pack(side='left',padx=8)
+        ttk.Button(buttons,text='Sonra karar ver',command=lambda:choose('')).pack(side='right')
+        self._center(dialog)
+        dialog.deiconify()
+        dialog.grab_set()
+        dialog.focus_set()
+        self.root.wait_window(dialog)
+        return choice[0]
+
+    def _center(self,dialog):
+        """Place a dialog in the middle of the main window, or of the screen when that is not shown."""
+        dialog.update_idletasks()
+        width,height=dialog.winfo_reqwidth(),dialog.winfo_reqheight()
+        if self.root.winfo_viewable() and self.root.state()!='iconic':
+            x=self.root.winfo_rootx()+(self.root.winfo_width()-width)//2
+            y=self.root.winfo_rooty()+(self.root.winfo_height()-height)//2
+        else:
+            x=(dialog.winfo_screenwidth()-width)//2
+            y=(dialog.winfo_screenheight()-height)//2
+        x=max(0,min(x,dialog.winfo_screenwidth()-width))
+        y=max(0,min(y,dialog.winfo_screenheight()-height))
+        dialog.geometry(f'+{x}+{y}')
+
+    def _prompt_duplicate(self,i):
+        """Warn about the undecided second cover at i; True if the user decided it."""
+        page=self.pages[i]
+        self.page_tree.selection_set(str(i))
+        self.page_tree.see(str(i))
+        self._page_selected()
+        choice=self._ask_duplicate(page,i)
+        if not choice:
+            return False
+        page.decision='cancelled' if choice=='remove' else 'attachment'
+        self._decision_changed(i)
+        return True
+
+    def _prompt_duplicates(self):
+        """Warn about undecided second covers one by one, until the user chooses to decide later."""
+        for i,page in enumerate(self.pages):
+            if self.closing:
+                break
+            if page.duplicate_cover and page.state=='review' and not page.decision:
+                if not self._prompt_duplicate(i):
+                    break
 
     def reset_decision(self):
         if not self._can_review_selected():
@@ -1450,6 +1552,16 @@ class ArarApp:
                    'sayfası olur. İlk sayfada hem Receiving Report barkodu hem mühür bulunamazsa hata gösterilir '
                    've analiz durur. Kaydettikten sonra analizi yeniden başlatın.',size=9,color=MUTED,
                    justify='left',wraplength=555).pack(anchor='w',padx=20,pady=(6,12))
+        self.label(decisions,'Aynı barkodlu ikinci kapak (iptal sayfası)',size=12,bold=True).pack(anchor='w',padx=20,pady=(4,6))
+        duplicate_cover=tk.StringVar(value=self.settings.duplicate_cover)
+        for text,value in (('Her seferinde uyar ve sor','ask'),
+                           ('Otomatik kaldır (belgelere eklenmez, kaydedilmez)','remove'),
+                           ('Otomatik tut (devam sayfası olarak belgede kalır)','keep')):
+            ttk.Radiobutton(decisions,text=text,variable=duplicate_cover,value=value).pack(anchor='w',padx=20,pady=2)
+        self.label(decisions,'Aynı Receiving Report barkodu ve mavi mühürle ikinci kez gelen sayfa iptal sayfası '
+                   'sayılır; aynı barkoda sahip yalnızca bir kapak olabilir. Sor seçeneğinde analiz o sayfada durur '
+                   've ne yapılacağı sorulur. Kaydettikten sonra analizi yeniden başlatın.',size=9,color=MUTED,
+                   justify='left',wraplength=555).pack(anchor='w',padx=20,pady=(4,12))
 
         self.label(examples,'Örnek PDF klasörü',size=17,bold=True).pack(anchor='w',padx=20,pady=(18,12))
         examples_dir=tk.StringVar(value=self.settings.examples_dir)
@@ -1561,6 +1673,7 @@ class ArarApp:
                     notify_analysis_done=notify_done.get(),pause_on_cover_or_review=pause_new.get(),stamp_threshold=stamp,
                     scan_stamp_threshold=scan,
                     faint_blue_as_blue=faint_blue.get(),show_separators=show_separators.get(),
+                    duplicate_cover=duplicate_cover.get(),
                     review_missing_stamp=review_missing.get(),
                     review_mixed_stamp=review_mixed.get(),review_plain_stamp=review_plain.get(),
                     examples_dir=examples_dir.get(),
@@ -1589,6 +1702,7 @@ class ArarApp:
                 (review_missing,defaults.review_missing_stamp),
                 (faint_blue,defaults.faint_blue_as_blue),
                 (show_separators,defaults.show_separators),
+                (duplicate_cover,defaults.duplicate_cover),
                 (review_mixed,defaults.review_mixed_stamp),(review_plain,defaults.review_plain_stamp),
                 (stamp_value,defaults.stamp_threshold),(scan_value,defaults.scan_stamp_threshold),
                 (examples_dir,defaults.examples_dir),
@@ -1704,6 +1818,15 @@ class ArarApp:
                     if review is not None and (paused is not None or not self.review_during_analysis):
                         self.page_tree.selection_set(str(review))
                         self.page_tree.see(str(review))
+                    if (paused is not None and not self.closing and self.pages[paused].duplicate_cover
+                            and not self.pages[paused].decision):
+                        # Whatever the answer, even "decide later", analysis goes on.
+                        self._prompt_duplicate(paused)
+                        if self._resume_index() is not None:
+                            self.continue_analysis()
+                        else:
+                            self.status_var.set('Analiz tamamlandı. İnceleme bekleyen sayfaları kontrol edin.')
+                        continue
                     if paused is not None and not self.closing:
                         messagebox.showinfo('Tarama durduruldu',
                             'Tarama sırasında kapak sayfası veya kapak olabilecek bir sayfa bulundu; tarama durduruldu.'
