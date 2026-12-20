@@ -11,6 +11,8 @@ ROOT = Path(__file__).resolve().parent.parent
 DUPLICATE_ACTIONS = ('ask', 'remove', 'keep')
 # Pages that belong to no document and are never saved.
 SKIPPED_STATES = ('separator', 'cancelled')
+# A cover and the further pages of that same cover ('cover_continued').
+COVER_STATES = ('cover', 'cover_continued')
 
 
 @dataclass
@@ -128,10 +130,10 @@ class PageResult:
     barcode: str = ''
     target_found: bool = False
     stamp: str = 'none'
-    state: str = 'pending'  # pending, cover, attachment, review, separator, cancelled
+    state: str = 'pending'  # pending, cover, cover_continued, attachment, review, separator, cancelled
     reason: str = 'Henüz incelenmedi.'
     evidence: list[Evidence] = field(default_factory=list)
-    decision: str = ''  # cover, attachment, separator, cancelled, or empty (automatic)
+    decision: str = ''  # cover, cover_continued, attachment, separator, cancelled, or empty (automatic)
     manual_barcode: str = ''
     other_barcodes: list[str] = field(default_factory=list)
     source_signature: tuple[int,int] | None = None
@@ -177,6 +179,37 @@ def apply_stamp_rule(page, review_mixed=True, review_plain=True):
         return not page.decision
     page.state,page.reason='attachment',description+' Ayar gereği devam sayfası yapıldı.'
     return False
+
+
+def previous_page(pages, i):
+    """The page before pages[i] in the same PDF, passing over separators and cancelled pages."""
+    for before in reversed(pages[:i]):
+        if before.source!=pages[i].source:
+            return None
+        if before.effective_state not in SKIPPED_STATES:
+            return before
+    return None
+
+
+def apply_cover_continuation_rule(pages, i):
+    """Rule 6: a cover that does not fit on one page continues on the next one.
+
+    A page right after a cover (or after that cover's earlier further pages)
+    with the same Receiving Report barcode and no blue stamp is part of the
+    cover: it stays with it at the start of its document. True if applied.
+    """
+    page=pages[i]
+    if page.state in ('pending','separator') or not page.target_found or not page.barcode:
+        return False
+    if page.stamp not in ('none','black','faint') or page.first_page_error:
+        return False
+    before=previous_page(pages,i)
+    if before is None or before.effective_state not in COVER_STATES or before.number!=page.number:
+        return False
+    page.state,page.reason='cover_continued',(
+        f'Receiving Report {page.number} kapağının devamı: kapağın hemen arkasında aynı barkodla ve mavi mühür '
+        'olmadan geldi. Kapakla birlikte belgenin başında yer alır; yeni belge başlatmaz.')
+    return True
 
 
 def apply_duplicate_rule(pages, i, action='ask'):
@@ -228,6 +261,8 @@ def build_groups(pages, grouping='shared'):
 
     sequential: each cover starts a new document. shared: the following pages
     after adjacent covers are added to each of those covers' documents.
+    A cover's further pages (cover_continued) stay with the cover right in
+    front of them and count as part of it, also for adjacency.
     Separator sheets and cancelled pages belong to no document and are passed
     over as if they were not there; they are never saved.
     """
@@ -236,13 +271,21 @@ def build_groups(pages, grouping='shared'):
     active = []
     adjacent = False
     blocked = False
+    cover = None  # the group whose cover (with its further pages) came right before
     for page in pages:
         if page.source != source:
-            source, active, adjacent, blocked = page.source, [], False, False
+            source, active, adjacent, blocked, cover = page.source, [], False, False, None
         state = page.effective_state
         if state in SKIPPED_STATES:
             continue
-        if state in ('review', 'pending') or (state == 'cover' and not page.number):
+        # The user may also mark a cover's further page whose barcode was not read.
+        if (state == 'cover_continued' and cover is not None
+                and (page.decision == 'cover_continued' or cover.number == page.number)):
+            cover.pages.append(page)
+            continue
+        cover = None
+        if (state in ('review', 'pending', 'cover_continued')
+                or (state == 'cover' and not page.number)):
             # A possible document boundary makes following assignments unsafe.
             unassigned.append(page)
             active, adjacent, blocked = [], False, True
@@ -253,7 +296,7 @@ def build_groups(pages, grouping='shared'):
                 active.append(group)
             else:
                 active = [group]
-            adjacent, blocked = True, False
+            adjacent, blocked, cover = True, False, group
         elif state == 'attachment':
             if active and not blocked:
                 for group in active:

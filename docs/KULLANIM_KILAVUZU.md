@@ -27,6 +27,7 @@ açıklar. Kurulum için [Kurulum ve Dağıtım](KURULUM_VE_DAGITIM.md) belgesin
 | Kavram | Açıklama |
 | --- | --- |
 | **Kapak** | Yeni bir belgenin ilk sayfası. Receiving Report No barkodu ve yalnızca mavi mühür taşır. Belge bu sayfadaki numarayla adlandırılır. |
+| **Kapak devamı** | Kapağın ilk sayfasına sığmayan kısmı: kapağın hemen arkasında aynı Receiving Report barkoduyla ve mavi mühür olmadan gelen sayfa. Kapağın parçası sayılır; yeni belge başlatmaz. |
 | **Devam sayfası** | Bir kapağa bağlanan ve aynı belgeye eklenen sayfa. |
 | **İnceleme** | Otomatik karar verilemeyen, kullanıcı kararı bekleyen sayfa. |
 | **Ayraç sayfası** | Taramada belgelerin arasına konan, yazı içermeyen renkli sayfa (boş veya yalnızca barkodlu). Hiçbir belgeye eklenmez ve kaydedilmez. |
@@ -194,6 +195,7 @@ Bekleyen işler varken `.arar/` klasörünü silmeyin.
 | "RECEIVING REPORT NO" başlığı var, barkod okunamadı | İnceleme |
 | Aynı sayfada birden fazla farklı Receiving Report numarası | İnceleme |
 | Yazı içermeyen **renkli** sayfa (boş veya yalnızca barkodlu) | Ayraç sayfası; kaydedilmez |
+| Kapağın **hemen arkasında** aynı Receiving Report barkodu, **mavi mühür yok** (mühürsüz, siyah veya soluk) | Kapak devamı; kapakla birlikte belgenin başında yer alır |
 | Önceki bir kapakla **aynı** Receiving Report barkodu ve yalnızca mavi mühür | İptal sayfası: sorulur, kaldırılır veya tutulur (*Mühür kararları* ayarı) |
 | Receiving Report barkodu yok | Devam sayfası |
 | PDF'in **ilk sayfasında** ne barkod ne mühür var | Hata; o dosyanın analizi durur |
@@ -232,6 +234,24 @@ rakamlar) taşıyabilir.
 - Renkli kâğıdın tanınması için tarayıcının **renkli** tarama yapması önerilir. Gri tonlu
   taramada yalnızca beyazdan belirgin şekilde koyu kâğıtlar (ör. turuncu, yeşil) ayraç
   olarak tanınır; sarı gibi açık renkler tanınmayabilir.
+
+### Kapak devamı (birden fazla sayfalık kapak)
+
+Kapak bilgileri bazen tek sayfaya sığmaz. Kapağın **hemen arkasından** aynı Receiving
+Report barkoduyla ve **mavi mühür olmadan** gelen sayfa kapağın devamı sayılır:
+
+- Listede **Kapak devamı** durumuyla görünür; inceleme gerektirmez ve yeni belge başlatmaz.
+- Kapakla birlikte belgenin başında yer alır: `K, K-devam, D` sırası tek PDF olur.
+- Birden fazla olabilir: `K, K-devam, K-devam, D` de tek belgedir.
+- Gruplamada kapağın parçası sayılır. *Art arda kapaklara ortak devam sayfalarını ekle*
+  kuralında `K1, K1-devam, K2, D` sırası `K1+K1-devam+D` ve `K2+D` belgelerini oluşturur.
+- Araya bir devam sayfası girerse kural uygulanmaz: `K, D, aynı barkodlu mühürsüz sayfa`
+  sırasındaki son sayfa her zamanki gibi değerlendirilir (inceleme veya devam sayfası).
+- Aynı barkod **mavi mühürle** tekrar gelirse sayfa kapak devamı değil,
+  [iptal sayfasıdır](#iptal-sayfaları-aynı-barkodlu-ikinci-kapak).
+- Barkodu okunamayan veya basılmamış bir kapak sayfası için sayfayı seçip sağdaki panelden
+  **Kapağın devamı olarak işaretle** kullanılabilir. Bu karar yalnızca kapaktan (veya kapağın
+  önceki devam sayfasından) hemen sonra gelen sayfaya verilebilir.
 
 ### İptal sayfaları (aynı barkodlu ikinci kapak)
 

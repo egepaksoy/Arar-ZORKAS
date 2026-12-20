@@ -14,7 +14,8 @@ import uuid
 
 from .detection import analyze_page, list_pages
 from .exporter import export_groups, safe_filename
-from .models import Evidence, PageResult, ROOT, apply_duplicate_rule, apply_stamp_rule, build_groups, opens_pdf
+from .models import (Evidence, PageResult, ROOT, apply_cover_continuation_rule, apply_duplicate_rule, apply_stamp_rule,
+                     build_groups, opens_pdf)
 from .offline import local_path
 
 
@@ -279,6 +280,7 @@ class ScanWorker:
                 if self.interrupted(job):
                     return
                 apply_stamp_rule(page,settings.review_mixed_stamp,settings.review_plain_stamp)
+                apply_cover_continuation_rule(pages,number)
                 apply_duplicate_rule(pages,number,settings.duplicate_cover)
                 if page.first_page_error:
                     break
@@ -400,6 +402,10 @@ def approval_problem(status,pages,error='',*,grouping='shared',reviewing=False):
         items=unassigned_in('cover')
         return (f'{len(items)} kapak sayfasında Receiving Report numarası yok (ID {listed(items)}). '
                 f'{go} numarayı girin.')
+    if unassigned_in('cover_continued'):
+        items=unassigned_in('cover_continued')
+        return (f'{len(items)} kapak devamı sayfası aynı numaralı kapağın hemen arkasında değil '
+                f'(ID {listed(items)}). {go} kapak veya devam sayfası olarak işaretleyin.')
     if unassigned:
         return (f'{len(unassigned)} devam sayfası bir kapağa bağlanamadı (ID {listed(unassigned)}). '
                 f'{go} kapak sayfasını belirleyin.')

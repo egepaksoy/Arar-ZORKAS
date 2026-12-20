@@ -11,7 +11,8 @@ import uuid
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from PIL import Image, ImageTk
-from .models import SKIPPED_STATES, Settings, apply_duplicate_rule, apply_stamp_rule, build_groups, opens_pdf
+from .models import (COVER_STATES, SKIPPED_STATES, Settings, apply_cover_continuation_rule, apply_duplicate_rule,
+                     apply_stamp_rule, build_groups, opens_pdf, previous_page)
 from .detection import analyze_page, list_pages, render_page
 from .offline import local_path
 from .scanning import (ScanStore, ScanWorker, approval_problem, archive_approved, archive_committed, decode_pages,
@@ -28,8 +29,8 @@ AMBER='#aa6910'
 GREEN='#16803d'
 RED='#c62828'
 BLUE='#1f66c1'
-STATE_LABELS={'pending':'Bekliyor','cover':'Kapak','attachment':'Devam','review':'İncele','separator':'Ayraç',
-              'cancelled':'İptal'}
+STATE_LABELS={'pending':'Bekliyor','cover':'Kapak','cover_continued':'Kapak devamı','attachment':'Devam',
+              'review':'İncele','separator':'Ayraç','cancelled':'İptal'}
 STAMP_LABELS={'none':'Bulunamadı','blue':'Mavi mühür','black':'Siyah mühür',
               'faint':'Soluk / renksiz mühür','mixed':'Birden fazla mühür türü'}
 
@@ -260,6 +261,7 @@ class ArarApp:
         scroll.grid(row=0,column=1,sticky='ns')
         self.page_tree.configure(yscrollcommand=scroll.set)
         self.page_tree.tag_configure('cover',foreground=GREEN,background='#edf8f0')
+        self.page_tree.tag_configure('cover_continued',foreground=GREEN,background='#edf8f0')
         self.page_tree.tag_configure('attachment',foreground=GREEN,background='#edf8f0')
         self.page_tree.tag_configure('review',foreground=RED,background='#fff0f0')
         self.page_tree.tag_configure('pending',foreground=MUTED)
@@ -341,6 +343,9 @@ class ArarApp:
         actions.grid(row=4,column=0,sticky='ew',padx=16,pady=14)
         self.cover_btn=ttk.Button(actions,text='Kapak olarak onayla',style='Primary.TButton',command=self.approve_cover)
         self.cover_btn.pack(fill='x',pady=(0,6))
+        self.cover_continued_btn=ttk.Button(actions,text='Kapağın devamı olarak işaretle',
+                                            command=self.approve_cover_continued)
+        self.cover_continued_btn.pack(fill='x',pady=(0,6))
         self.attach_btn=ttk.Button(actions,text='Devam sayfası olarak işaretle',command=self.approve_attachment)
         self.attach_btn.pack(fill='x',pady=(0,6))
         self.separator_btn=ttk.Button(actions,text='Ayraç sayfası olarak işaretle',command=self.approve_separator)
@@ -930,7 +935,8 @@ class ArarApp:
     def _inspector(self,reset_barcode=False):
         page=self.pages[self.selected] if self.selected is not None and self.selected<len(self.pages) else None
         can_review=self._can_review_selected()
-        for button in (self.cover_btn,self.attach_btn,self.separator_btn,self.cancel_btn,self.reset_btn):
+        for button in (self.cover_btn,self.cover_continued_btn,self.attach_btn,self.separator_btn,self.cancel_btn,
+                       self.reset_btn):
             button.configure(state='normal' if can_review else 'disabled')
         self.barcode_entry.configure(state='normal' if can_review else 'disabled')
         if not page:
@@ -943,7 +949,7 @@ class ArarApp:
             return
         state=page.effective_state
         label=STATE_LABELS[state]+(' • Onaylandı' if page.decision else '')
-        self.state_label.configure(text=label,fg=TEAL if state=='cover' else AMBER if state=='review'
+        self.state_label.configure(text=label,fg=TEAL if state in COVER_STATES else AMBER if state=='review'
                                    else MUTED if state in SKIPPED_STATES else TEXT)
         self.reason_label.configure(text=('Kullanıcı kararı uygulandı.\n' if page.decision else '')+page.reason)
         self.stamp_label.configure(text=STAMP_LABELS[page.stamp])
@@ -1017,7 +1023,7 @@ class ArarApp:
                     self._select_after(i)
             return
         state=page.effective_state
-        mark='✓ ' if state in ('cover','attachment') else '! ' if state=='review' else ''
+        mark='✓ ' if state in ('cover','cover_continued','attachment') else '! ' if state=='review' else ''
         values=(str(i+1),mark+str(page.index+1),STATE_LABELS[state]+(' *' if page.decision else ''),page.number or '—')
         old_values=self.page_tree.item(str(i),'values') if self.page_tree.exists(str(i)) else ()
         if self.page_tree.exists(str(i)):
@@ -1112,6 +1118,8 @@ class ArarApp:
             state=self.pages[i].effective_state
             if state in SKIPPED_STATES:
                 continue  # passed over in grouping, so it does not end a run of covers
+            if state=='cover_continued':
+                state='cover'  # part of the cover in front of it
             if state=='cover' and previous!='cover':
                 cut=i
             previous=state
@@ -1202,6 +1210,7 @@ class ArarApp:
                 if self.cancel.is_set():
                     break
                 apply_stamp_rule(page,review_mixed,review_plain)
+                apply_cover_continuation_rule(snapshot,i)
                 ask=apply_duplicate_rule(snapshot,i,duplicate_action)
                 self.events.put(('page',i,page))
                 if page.first_page_error:
@@ -1275,6 +1284,21 @@ class ArarApp:
         page.decision='separator'
         page.first_page_error=False
         self._decision_changed()
+
+    def approve_cover_continued(self):
+        if not self._can_review_selected():
+            return
+        index=self.selected
+        page=self.pages[index]
+        before=previous_page(self.pages,index)
+        if before is None or before.effective_state not in COVER_STATES:
+            messagebox.showwarning('Kapak devamı',
+                'Bu sayfanın hemen önünde (aynı PDF içinde) bir kapak sayfası yok. Kapağın devamı yalnızca '
+                'kapaktan veya kapağın önceki devam sayfasından hemen sonra gelebilir.')
+            return
+        page.decision='cover_continued'
+        page.first_page_error=False
+        self._decision_changed(index)
 
     def approve_cancelled(self):
         if not self._can_review_selected():

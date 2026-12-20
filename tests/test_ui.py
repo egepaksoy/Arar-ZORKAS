@@ -1473,3 +1473,78 @@ class DesktopTests(unittest.TestCase):
         window=(self.root.winfo_rootx()+self.root.winfo_width()//2,self.root.winfo_rooty()+self.root.winfo_height()//2)
         self.assertLessEqual(abs(centre[0][0]-window[0]),40)
         self.assertLessEqual(abs(centre[0][1]-window[1]),40)
+
+    def continuation_analysis(self,plan):
+        """plan[i]: (state, barcode, stamp) that analysis gives page i."""
+        self.load_documents(['']*len(plan))
+        def analyze(result,cancel,**kwargs):
+            result.state,result.barcode,result.stamp=plan[result.index]
+            result.target_found=bool(result.barcode)
+            return result
+        return analyze
+
+    def test_two_page_cover_is_shown_as_cover_continuation_and_saved_together(self):
+        self.app.settings.pause_on_cover_or_review=True
+        analyze=self.continuation_analysis([('cover','A','blue'),('review','A','none'),('attachment','',''),
+                                            ('cover','B','blue'),('review','B','black'),('attachment','','')])
+        with patch('arar.app.analyze_page',side_effect=analyze), \
+                patch('arar.app.messagebox.showinfo') as notice:
+            self.app.analyze()
+            self.pump_until(lambda:not self.app.busy)
+        # A cover's further page is neither a page to review nor a new document:
+        # the only stop is at cover B after a following page.
+        self.assertEqual([p.effective_state for p in self.app.pages],
+                         ['cover','cover_continued','attachment','cover','pending','pending'])
+        notice.assert_called_once()
+        self.assertEqual(self.app.page_tree.item('1','values')[2],'Kapak devamı')
+        self.assertEqual(self.app.page_tree.item('1','tags'),('cover_continued',))
+        self.assertTrue(self.app.page_tree.item('1','values')[1].startswith('✓'))
+        with patch('arar.app.analyze_page',side_effect=analyze), \
+                patch('arar.app.messagebox.showinfo'):
+            self.app.continue_analysis()
+            self.pump_until(lambda:not self.app.busy)
+        self.assertEqual(self.app.pages[4].effective_state,'cover_continued')
+        archive=Path(self.temp.name)/'archive'
+        self.app.settings.archive_dir=str(archive)
+        with patch('arar.app.messagebox.showinfo'):
+            self.app.export()
+            self.pump_until(lambda:not self.app.busy)
+        from pypdf import PdfReader
+        saved={path.name:len(PdfReader(path).pages) for path in archive.rglob('*.pdf')}
+        self.assertEqual(saved,{'A.pdf':3,'B.pdf':3})
+
+    def test_saving_during_a_stop_keeps_a_cover_and_its_further_page_together(self):
+        self.app.settings.pause_on_cover_or_review=True
+        # A's further page keeps A and B adjacent covers sharing the following page.
+        analyze=self.continuation_analysis([('cover','A','blue'),('review','A','none'),('cover','B','blue'),
+                                            ('attachment','',''),('cover','C','blue'),('attachment','','')])
+        with patch('arar.app.analyze_page',side_effect=analyze), \
+                patch('arar.app.messagebox.showinfo'):
+            self.app.analyze()
+            self.pump_until(lambda:not self.app.busy)
+        self.assertEqual(self.app.pages[5].state,'pending')
+        self.assertEqual(self.app._export_pages(),self.app.pages[:4])
+        groups,_=build_groups(self.app._export_pages())
+        self.assertEqual([[p.index for p in g.pages] for g in groups],[[0,1,3],[2,3]])
+
+    def test_marking_a_page_as_cover_continuation(self):
+        self.app.pages[0].state,self.app.pages[0].barcode='cover','A'
+        self.app.pages[1].state='review'
+        self.app._refresh()
+        tree=self.app.page_tree
+        tree.selection_set('0')
+        self.root.update()
+        with patch('arar.app.messagebox.showwarning') as warning:
+            self.app.cover_continued_btn.invoke()
+        warning.assert_called_once()
+        self.assertEqual(self.app.pages[0].decision,'')
+        tree.selection_set('1')
+        self.root.update()
+        self.app.cover_continued_btn.invoke()
+        self.root.update()
+        self.assertEqual(self.app.pages[1].decision,'cover_continued')
+        self.assertEqual(tree.item('1','values')[2],'Kapak devamı *')
+        self.assertEqual(self.app.state_label.cget('text'),'Kapak devamı • Onaylandı')
+        groups,unassigned=build_groups(self.app.pages)
+        self.assertEqual(([len(g.pages) for g in groups],unassigned),([2],[]))
+        self.assertEqual(self.app._export_problem(),'')
