@@ -42,7 +42,8 @@ Arar_islem_raporu*.json
 Thumbs.db
 desktop.ini
 
-# Images are never committed (privacy). The app uses none and tests draw their own.
+# Images are never committed (privacy), except the two application icons below.
+# Tests draw their own.
 *.png
 *.jpg
 *.jpeg
@@ -54,3 +55,5 @@ desktop.ini
 *.ico
 *.svg
 *.heic
+!/assets/icons/arar.ico
+!/assets/icons/logo.png

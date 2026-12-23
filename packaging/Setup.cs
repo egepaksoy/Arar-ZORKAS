@@ -5,10 +5,12 @@ using System.Drawing;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Win32;
+using IPersistFile = System.Runtime.InteropServices.ComTypes.IPersistFile;
 
 [assembly: AssemblyTitle("Arar Kurulum")]
 [assembly: AssemblyProduct("Arar")]
@@ -29,7 +31,7 @@ internal static class Setup {
         Application.SetCompatibleTextRenderingDefault(false);
         Form form = new Form { Text = "Arar • Çevrimdışı Kurulum", ClientSize = new Size(570, 320),
             StartPosition = FormStartPosition.CenterScreen, FormBorderStyle = FormBorderStyle.FixedDialog,
-            MaximizeBox = false, Font = new Font("Segoe UI", 10), BackColor = Color.White };
+            MaximizeBox = false, Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath), Font = new Font("Segoe UI", 10), BackColor = Color.White };
         Label title = new Label { Text = "Arar kurulumu", Font = new Font("Segoe UI", 20, FontStyle.Bold),
             AutoSize = true, Location = new Point(24, 22) };
         Label description = new Label { Text = "Python ve gerekli kütüphaneler pakete dahildir.\nKurulum ve uygulama için internet gerekmez.",
@@ -107,6 +109,7 @@ internal static class Setup {
                     key.SetValue("DisplayName", "Arar"); key.SetValue("DisplayVersion", manifest["version"].ToString());
                     key.SetValue("Publisher", "ZORKAS A.Ş."); key.SetValue("InstallLocation", InstallRoot);
                     key.SetValue("UninstallString", "\"" + Environment.GetEnvironmentVariable("ComSpec") + "\" /c \"\"" + Path.Combine(InstallRoot, "uninstall.cmd") + "\"\"");
+                    key.SetValue("DisplayIcon", IconFile);
                     key.SetValue("NoModify", 1); key.SetValue("NoRepair", 1);
                 }
             } finally { if (Directory.Exists(stage)) Directory.Delete(stage, true); }
@@ -121,6 +124,39 @@ internal static class Setup {
         type.InvokeMember("TargetPath", BindingFlags.SetProperty, null, shortcut, new object[] { Path.Combine(InstallRoot, "runtime", "pythonw.exe") });
         type.InvokeMember("Arguments", BindingFlags.SetProperty, null, shortcut, new object[] { "-S -B \"" + Path.Combine(InstallRoot, "app", "main.py") + "\"" });
         type.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, shortcut, new object[] { Path.Combine(InstallRoot, "app") });
+        type.InvokeMember("IconLocation", BindingFlags.SetProperty, null, shortcut, new object[] { IconFile + ",0" });
         type.InvokeMember("Save", BindingFlags.InvokeMethod, null, shortcut, null);
+        SetAppId(path);
+    }
+
+    static string IconFile { get { return Path.Combine(InstallRoot, "app", "assets", "icons", "arar.ico"); } }
+
+    // The same identity as arar/app.py main(): a pinned shortcut and the open
+    // window then share one taskbar button. WScript.Shell cannot write it.
+    static void SetAppId(string path) {
+        object link = new ShellLink();
+        try {
+            ((IPersistFile)link).Load(path, 2);
+            PropertyKey key = new PropertyKey { Format = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), Id = 5 };
+            PropVariant value = new PropVariant { Type = 31, Text = Marshal.StringToCoTaskMemUni("ZORKAS.Arar") };
+            try {
+                IPropertyStore store = (IPropertyStore)link;
+                store.SetValue(ref key, ref value);
+                store.Commit();
+            } finally { Marshal.FreeCoTaskMem(value.Text); }
+            ((IPersistFile)link).Save(path, true);
+        } finally { Marshal.FinalReleaseComObject(link); }
+    }
+
+    [ComImport, Guid("00021401-0000-0000-C000-000000000046")] class ShellLink {}
+    [StructLayout(LayoutKind.Sequential, Pack = 4)] struct PropertyKey { public Guid Format; public uint Id; }
+    [StructLayout(LayoutKind.Sequential)] struct PropVariant { public ushort Type, A, B, C; public IntPtr Text, Extra; }
+    [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IPropertyStore {
+        void GetCount(out uint count);
+        void GetAt(uint index, out PropertyKey key);
+        void GetValue(ref PropertyKey key, out PropVariant value);
+        void SetValue(ref PropertyKey key, ref PropVariant value);
+        void Commit();
     }
 }

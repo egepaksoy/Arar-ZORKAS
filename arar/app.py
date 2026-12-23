@@ -6,11 +6,14 @@ from dataclasses import replace
 from datetime import datetime
 import queue
 import re
+import sys
 import threading
 import uuid
+import webbrowser
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from PIL import Image, ImageTk
+from . import __version__
 from .models import (COVER_STATES, SKIPPED_STATES, Settings, apply_cover_continuation_rule, apply_duplicate_rule,
                      apply_stamp_rule, build_groups, opens_pdf, previous_page)
 from .detection import analyze_page, list_pages, render_page
@@ -18,6 +21,8 @@ from .offline import local_path
 from .scanning import (ScanStore, ScanWorker, approval_problem, archive_approved, archive_committed, decode_pages,
                        encode_pages, reserve_archive, write_archive)
 
+ICONS=Path(__file__).resolve().parent.parent/'assets'/'icons'
+HELP_URL='https://zorkas.com'
 BG='#f3f6fb'
 WHITE='#ffffff'
 NAVY='#12263f'
@@ -89,10 +94,27 @@ class ArarApp:
         self.root.configure(bg=BG)
         self.root.protocol('WM_DELETE_WINDOW',self.close)
         self._styles()
+        self._load_icons()
         self._layout()
         self._refresh()
         self.poll_after=self.root.after(80,self._poll)
         self.scan_after=self.root.after(300,self._scan_tick)
+
+    def _load_icons(self):
+        """Window icon and header logo; a missing file never stops the application."""
+        self.logo=None
+        try:
+            with Image.open(ICONS/'logo.png') as image:
+                logo=image.convert('RGBA')
+            self.window_icon=ImageTk.PhotoImage(logo,master=self.root)
+            logo.thumbnail((56,56),Image.LANCZOS)
+            self.logo=ImageTk.PhotoImage(logo,master=self.root)
+            if sys.platform=='win32':
+                self.root.iconbitmap(default=str(ICONS/'arar.ico'))     # dialogs inherit it
+            else:
+                self.root.iconphoto(True,self.window_icon)
+        except (OSError,tk.TclError):
+            pass
 
     def _styles(self):
         style=ttk.Style(self.root)
@@ -133,8 +155,12 @@ class ArarApp:
         toolbar=tk.Frame(self.root,bg=BG)
         toolbar.grid(row=0,column=0,sticky='ew',padx=24,pady=(20,14))
         toolbar.grid_columnconfigure(0,weight=1)
-        self.label(toolbar,'Belge çalışma alanı',size=21,bold=True,bg=BG).grid(row=0,column=0,sticky='w')
-        self.label(toolbar,'PDF’leri ekleyin, kapakları kontrol edin ve belgeleri kaydedin.',color=MUTED,bg=BG).grid(row=1,column=0,sticky='w',pady=(4,0))
+        brand=tk.Frame(toolbar,bg=BG)
+        brand.grid(row=0,column=0,rowspan=2,sticky='w')
+        if self.logo is not None:
+            tk.Label(brand,image=self.logo,bg=BG).grid(row=0,column=0,rowspan=2,padx=(0,14))
+        self.label(brand,'Arar',size=21,bold=True,bg=BG).grid(row=0,column=1,sticky='sw')
+        self.label(brand,'Belge ayırma',color=MUTED,bg=BG).grid(row=1,column=1,sticky='nw')
         controls=tk.Frame(toolbar,bg=BG)
         controls.grid(row=0,column=1,rowspan=2)
         self.add_btn=ttk.Button(controls,text='+ PDF ekle',command=self.add_files)
@@ -148,7 +174,9 @@ class ArarApp:
         self.continue_btn=ttk.Button(controls,text='Taramaya devam et',style='Blue.TButton',command=self.continue_analysis,state='disabled')
         self.continue_btn.pack(side='left',padx=4)
         self.settings_btn=ttk.Button(controls,text='Ayarlar',command=self.show_settings)
-        self.settings_btn.pack(side='left',padx=(12,0))
+        self.settings_btn.pack(side='left',padx=(12,4))
+        self.help_btn=ttk.Button(controls,text='Yardım',command=self.open_help)
+        self.help_btn.pack(side='left',padx=(4,0))
 
         scans=tk.Frame(toolbar,bg=WHITE,highlightbackground=LINE,highlightthickness=1)
         scans.grid(row=2,column=0,columnspan=2,sticky='ew',pady=(12,0))
@@ -382,6 +410,18 @@ class ArarApp:
                  anchor='w',wraplength=950,justify='left').grid(row=0,column=0,sticky='ew',padx=24,pady=12)
         self.progress=ttk.Progressbar(footer,mode='determinate',length=190)
         self.progress.grid(row=0,column=1,padx=24,pady=12)
+        self.version_label=self.label(footer,f'Arar v{__version__}  •  ZORKAS A.Ş.',size=9,color=MUTED)
+        self.version_label.grid(row=0,column=2,padx=(0,24),pady=12)
+
+    def open_help(self):
+        """Hand the address to the default browser; Arar itself opens no connection."""
+        try:
+            opened=webbrowser.open(HELP_URL)
+        except (OSError,webbrowser.Error):
+            opened=False
+        if not opened:
+            messagebox.showinfo('Yardım','Tarayıcı açılamadı. Yardım için şu adresi ziyaret edin:\n\n'+HELP_URL,
+                                parent=self.root)
 
     def _scroll_inspector(self,event):
         widget=self.root.winfo_containing(event.x_root,event.y_root)
@@ -1965,6 +2005,11 @@ class ArarApp:
 
 
 def main():
+    if sys.platform=='win32':
+        # Without its own identity the taskbar shows Python's icon. Setup.cs
+        # writes the same value to the shortcuts so that pinned ones group.
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('ZORKAS.Arar')
     root=tk.Tk()
     ArarApp(root)
     root.mainloop()

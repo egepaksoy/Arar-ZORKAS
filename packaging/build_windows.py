@@ -23,7 +23,9 @@ def project_version():
 
 # Private sample images must never reach the installer: project folders are
 # copied without any image file and the staged payload is checked afterwards.
+# Only these application icons are allowed.
 IMAGE_PATTERNS=('*.png','*.jpg','*.jpeg','*.gif','*.bmp','*.tif','*.tiff','*.webp','*.ico','*.svg')
+ICONS=['assets/icons/arar.ico','assets/icons/logo.png']
 
 
 def project_images(app):
@@ -59,13 +61,16 @@ def main():
         copy_tree(ROOT/'libs',app/'libs')
         for name in ('arar','docs'):
             copy_tree(ROOT/name,app/name,*IMAGE_PATTERNS)
-        # Only the OCR model and its notes are shipped from assets/.
+        # Only the OCR model, the two icons and the notes are shipped from assets/.
         copy_tree(ROOT/'assets/tessdata',app/'assets/tessdata',*IMAGE_PATTERNS)
         shutil.copy2(ROOT/'assets/README.md',app/'assets/README.md')
+        (app/'assets/icons').mkdir()
+        for name in ICONS:
+            shutil.copy2(ROOT/name,app/name)
         for name in ('main.py','local_dependencies.py','README.md'):
             shutil.copy2(ROOT/name,app/name)
-        leaked=project_images(app)
-        assert not leaked,f'Image files must not be packaged: {leaked}'
+        packaged=project_images(app)
+        assert packaged==ICONS,f'Only the application icons may be packaged: {packaged}'
         bundled=stage/'runtime'
         bundled.mkdir()
         for name in ('python.exe','pythonw.exe','python3.dll','python312.dll','vcruntime140.dll',
@@ -114,7 +119,8 @@ from PIL import Image
 import numpy as np
 # The OCR model must load from the bundled tessdata (no sample images are used).
 strip_heading(np.full((50,400),255,dtype=np.uint8))
-root=tk.Tk(); root.withdraw(); root.update(); root.destroy()
+root=tk.Tk(); root.withdraw(); root.iconbitmap(default='assets/icons/arar.ico'); root.update(); root.destroy()
+assert Image.open('assets/icons/logo.png').convert('RGBA').width>0
 with tempfile.TemporaryDirectory() as folder:
     source=Path(folder)/'check.pdf'
     writer=PdfWriter(); writer.add_blank_page(width=100,height=100)
@@ -139,6 +145,7 @@ print('bundled_runtime_ok')
                         '/reference:System.Windows.Forms.dll','/reference:System.Drawing.dll',
                         '/reference:System.IO.Compression.dll','/reference:System.IO.Compression.FileSystem.dll',
                         '/reference:System.Web.Extensions.dll',
+                        '/win32icon:'+str(ROOT/ICONS[0]),
                         '/resource:'+str(payload)+',Arar.Payload','/out:'+str(executable),
                         str(ROOT/'packaging/Setup.cs')],check=True)
         # Exercise the single-file installer payload independently of the staging tree.
@@ -147,7 +154,7 @@ print('bundled_runtime_ok')
         expected=json.loads((extracted/'installed_files.json').read_text(encoding='utf-8'))
         assert expected['version']==args.version
         assert not (extracted/'app/.arar').exists()
-        assert not project_images(extracted/'app'),'Installer payload contains image files'
+        assert project_images(extracted/'app')==ICONS,'Installer payload contains other image files'
         subprocess.run([str(extracted/'runtime/python.exe'),'-S','-B','-c',verification],
                        cwd=extracted/'app',check=True)
         digest=hashlib.sha256(executable.read_bytes()).hexdigest()

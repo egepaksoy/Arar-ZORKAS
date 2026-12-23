@@ -39,7 +39,9 @@ açıklar. Kurulum için [Kurulum ve Dağıtım](KURULUM_VE_DAGITIM.md) belgesin
 ## 2. Ana ekran
 
 - **Üst çubuk:** `+ PDF ekle`, `Örnekleri aç`, `Analizi başlat`, `Taramayı durdur`,
-  `Taramaya devam et` ve `Ayarlar` düğmeleri.
+  `Taramaya devam et`, `Ayarlar` ve `Yardım` düğmeleri. `Yardım`, varsayılan tarayıcıda
+  [zorkas.com](https://zorkas.com) adresini açar (internet gerekir).
+- **Alt çubuk:** İşlem durumu, ilerleme ve uygulamanın sürümü.
 - **OTOMATİK TARAMALAR:** İzlenen klasörlerden alınan taramaların listesi. Başlığa
   tıklanarak bölüm daraltılabilir; daraltıldığında başlıkta bir özet kalır.
 - **Kaynak dosyalar:** Çalışma alanındaki PDF'ler.

@@ -5,7 +5,7 @@
 | | |
 | --- | --- |
 | **Ürün** | Arar |
-| **Sürüm** | 1.1 |
+| **Sürüm** | 1.2 |
 | **Geliştiren** | ZORKAS A.Ş. |
 | **Platform** | Windows 10 / 11 (x64) |
 | **Arayüz dili** | Türkçe |
@@ -147,7 +147,7 @@ veya doğrudan `python main.py`. Ayrıntılar: [Kurulum ve Dağıtım](docs/KURU
 | [Kullanım Kılavuzu](docs/KULLANIM_KILAVUZU.md) | Arayüz, iş akışı, sayfa kararları, ayarlar ve arşiv yapısı |
 | [Kurulum ve Dağıtım](docs/KURULUM_VE_DAGITIM.md) | Kurulum, güncelleme, kaldırma, bağımlılık hazırlığı, paket üretimi, sorun giderme |
 | [Teknik Mimari](docs/TEKNIK_MIMARI.md) | Modüller, veri akışı, tanıma yöntemleri, eşzamanlılık ve veri bütünlüğü |
-| [Yerel varlıklar](assets/README.md) | OCR dil modeli |
+| [Yerel varlıklar](assets/README.md) | OCR dil modeli ve uygulama ikonları |
 
 ## 8. Proje yapısı
 
@@ -169,7 +169,7 @@ Arar/
 │   ├── scanning.py          Klasör izleme, kalıcı tarama kuyruğu ve arşivleme
 │   ├── exporter.py          Kayıpsız PDF çıktısı ve işlem raporu
 │   └── offline.py           Ağ engeli ve dosya yolu doğrulaması
-├── assets/                  OCR dil modeli
+├── assets/                  OCR dil modeli ve uygulama ikonları
 ├── libs/                    Windows x64 / CPython 3.12 için hazır üçüncü taraf paketler
 ├── packaging/               Windows ve Linux kurulum paketi üretim betikleri
 ├── dist/                    Dağıtıma hazır Windows kurulum paketi ve SHA-256 özeti

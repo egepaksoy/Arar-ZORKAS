@@ -244,6 +244,8 @@ sahiptir; aynı parmak izi ikinci kez kuyruğa alınmaz.
   `\\?\GLOBALROOT…`) reddedilir. Ağ paylaşımlarına SMB/NFS gibi işletim sistemi bileşenleri
   üzerinden erişilir; Python soket engeli bu erişimi etkilemez ve Arar'ın kendisi ağ
   bağlantısı açamaz.
+- `Yardım` düğmesi yalnızca `https://zorkas.com` adresini varsayılan tarayıcıya iletir; hiçbir
+  belge veya kullanım bilgisi gönderilmez. Bağlantıyı Arar değil, tarayıcı açar.
 - `local_dependencies` paketlerin yalnızca `libs/` içinden yüklenmesini zorunlu kılar.
 - Uygulama dış komut çalıştırmaz, harici süreç başlatmaz ve kullanıcı verisini uygulama
   klasörü ile kullanıcının seçtiği arşiv klasörü dışına yazmaz.

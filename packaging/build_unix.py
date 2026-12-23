@@ -89,13 +89,16 @@ def main():
         app=stage/'app'
         app.mkdir(parents=True)
         # Private sample images are never shipped: no image file is copied from
-        # Arar's own folders, and only the OCR model is taken from assets/.
+        # Arar's own folders except the two application icons.
         ignore=shutil.ignore_patterns('__pycache__','*.pyc','*.pyo','*.png','*.jpg','*.jpeg','*.gif',
                                       '*.bmp','*.tif','*.tiff','*.webp','*.ico','*.svg')
         for name in ('arar','docs'):
             shutil.copytree(ROOT/name,app/name,ignore=ignore)
         shutil.copytree(ROOT/'assets/tessdata',app/'assets/tessdata',ignore=ignore)
         shutil.copy2(ROOT/'assets/README.md',app/'assets/README.md')
+        (app/'assets/icons').mkdir()
+        for name in ('arar.ico','logo.png'):
+            shutil.copy2(ROOT/'assets/icons'/name,app/'assets/icons'/name)
         for name in ('main.py','local_dependencies.py','README.md'):
             shutil.copy2(ROOT/name,app/name)
         subprocess.run([sys.executable,'-m','pip','install','--no-index','--only-binary=:all:',

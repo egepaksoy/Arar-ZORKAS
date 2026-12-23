@@ -1014,6 +1014,29 @@ class DesktopTests(unittest.TestCase):
             self.pump_until(lambda:not self.app.busy)
         self.assertEqual([page.split for page in self.app.pages],['AYRAC','AYRAC'])
 
+    def test_header_opens_help_and_footer_shows_the_version(self):
+        from arar import __version__
+        self.assertIsNotNone(self.app.logo)
+        self.assertEqual(self.app.version_label.cget('text'),f'Arar v{__version__}  •  ZORKAS A.Ş.')
+        self.root.geometry('1120x760')
+        self.root.update()
+        for widget in (self.app.help_btn,self.app.version_label):
+            self.assertGreaterEqual(widget.winfo_width(),widget.winfo_reqwidth())
+            self.assertLessEqual(widget.winfo_rootx()+widget.winfo_width(),self.root.winfo_rootx()+self.root.winfo_width())
+        with patch('arar.app.webbrowser.open',return_value=True) as browser, \
+                patch('arar.app.messagebox.showinfo') as info:
+            self.app.help_btn.invoke()
+            browser.assert_called_once_with('https://zorkas.com')
+            info.assert_not_called()
+            browser.return_value=False
+            self.app.help_btn.invoke()
+            self.assertIn('https://zorkas.com',info.call_args.args[1])
+
+    def test_missing_icons_do_not_stop_the_application(self):
+        with patch('arar.app.ICONS',Path(self.temp.name)):
+            self.app._load_icons()
+        self.assertIsNone(self.app.logo)
+
     def test_pause_setting_is_saved(self):
         with patch('arar.models.ROOT',Path(self.temp.name)):
             self.app.show_settings()
