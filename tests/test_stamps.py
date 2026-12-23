@@ -77,6 +77,33 @@ class StampTests(unittest.TestCase):
         self.assertEqual(kinds(image, sensitivity=strength * .99), ['blue'])
         self.assertEqual(kinds(image, sensitivity=strength * 1.01), [])
 
+    def test_violet_ink_is_a_blue_stamp_but_red_is_not(self):
+        for colour, normal, as_blue in (((130, 90, 190), 'blue', 'blue'),
+                                        ((205, 196, 226), 'faint', 'blue'),    # pale violet: option applies
+                                        ((200, 60, 70), 'black', 'black')):
+            with self.subTest(colour=colour):
+                image = draw_stamp(page(), (350, 450), colour, radius=48)
+                self.assertEqual(kinds(image), [normal])
+                self.assertEqual(kinds(image, faint_blue_as_blue=True), [as_blue])
+
+    def test_half_printed_blue_stamp_is_found(self):
+        for angle in (0, 90, 215):
+            with self.subTest(angle=angle):
+                image = page()
+                blue = (60, 100, 225)
+                cv2.ellipse(image, (350, 450), (50, 50), angle, 0, 175, blue, 2, cv2.LINE_AA)
+                # Text only on the printed half.
+                middle = np.deg2rad(angle + 87)
+                x, y = int(350 + 22 * np.cos(middle)), int(450 + 22 * np.sin(middle))
+                for dy, text in ((-5, 'QA-2'), (9, 'RECVNG')):
+                    cv2.putText(image, text, (x - 20, y + dy), cv2.FONT_HERSHEY_SIMPLEX, .32, blue, 1, cv2.LINE_AA)
+                self.assertEqual(kinds(image), ['blue'])
+
+    def test_empty_arc_is_not_a_stamp(self):
+        image = page()
+        cv2.ellipse(image, (350, 450), (50, 50), 0, 0, 175, (60, 100, 225), 2, cv2.LINE_AA)
+        self.assertEqual(kinds(image), [])
+
     def test_barcode_boxes_are_excluded(self):
         image = draw_stamp(page(), (350, 450), (40, 40, 40))
         self.assertEqual(kinds(image), ['black'])

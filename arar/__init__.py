@@ -2,7 +2,7 @@
 """Arar: mühür ve barkod tanıma ile çevrimdışı PDF belge ayırma uygulaması."""
 
 __title__ = 'Arar'
-__version__ = '2026.12.20.2'
+__version__ = '1.0'
 __author__ = 'ZORKAS A.Ş.'
 
 from local_dependencies import activate_local_dependencies

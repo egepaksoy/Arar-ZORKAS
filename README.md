@@ -5,7 +5,7 @@
 | | |
 | --- | --- |
 | **Ürün** | Arar |
-| **Sürüm** | 2026.12.20.2 |
+| **Sürüm** | 1.0 |
 | **Geliştiren** | ZORKAS A.Ş. |
 | **Platform** | Windows 10 / 11 (x64) |
 | **Arayüz dili** | Türkçe |

@@ -64,7 +64,11 @@ sonuç kalitesini belirler. Tek dosyada en fazla 5000 sayfa desteklenir.
    satırları ve tablo çizgileri elenir.
 2. **Çözme:** Her bölge kendi içinde büyütülerek birden çok satırda Code 39 ve Code 128
    olarak okunur. Değerin en az iki satırda aynı okunması gerekir; Code 128'de sağlama
-   toplamı zorunludur.
+   toplamı zorunludur. Düşük çözünürlükte dar çubukları birbirine karışmış, başlıklı bir
+   Code 39 barkodu normal yolla okunamazsa her karakter, o bulanıklıkta görüneceği hâliyle
+   karşılaştırılır (`decode_blurred_code39`). Değer yalnızca sembolün tamamı açıklanabiliyorsa,
+   her karakter ikinci adayından belirgin biçimde iyiyse ve barkodun üst ve alt yarısı aynı
+   sonucu veriyorsa kabul edilir.
 3. **Başlık doğrulama:** Yalnızca barkodun hemen üzerindeki dar şerit (ters basılmış
    barkodlarda altındaki) OCR ile okunur. Metin, "RECEIVING REPORT NO" ifadesine en fazla
    üç düzenleme mesafesindeyse ve "REPORT NO" bölümü en fazla bir düzenleme farklıysa barkod
@@ -95,7 +99,12 @@ Mühürler önce şekilden, sonra renkten bulunur:
    ve soluk halkaların neredeyse tam, ince ve içinde birden çok yazı parçası bulunan halkalar
    olması gerekir. Böylece kalın logo harfleri, numaralı çizim işaretleri ve basılı rozetler
    mühür sayılmaz.
-6. **Tekilleştirme:** Örtüşen adaylardan en güçlüsü tutulur.
+   Mor mürekkep mavi sayılır; kırmızı sayılmaz.
+6. **Yarım basılmış mühürler:** Mavi mürekkebin kendisinden çember geçirilir; en az 140°
+   kesintisiz, ince, dışı temiz ve içinde yazı olan bir yay (yarıçap 6,5–12 mm) mühürdür.
+   Yayın kenarı çembere 0,2 mm içinde uyuyorsa mühür mavi, 0,2–0,5 mm sapıyorsa *soluk*
+   sayılır ve sayfa kullanıcı incelemesine düşer.
+7. **Tekilleştirme:** Örtüşen adaylardan en güçlüsü tutulur.
 
 Her mühür için hesaplanan **güç** değeri, mühürün hâlâ kabul edildiği en yüksek duyarlılıktır.
 Kullanıcı ayarındaki eşik (varsayılan 85 / 74) varsayılan değere oranlanarak duyarlılığa

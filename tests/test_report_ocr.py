@@ -6,9 +6,10 @@ from unittest.mock import patch
 
 from local_dependencies import activate_local_dependencies
 activate_local_dependencies()
+import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
-from arar.barcodes import WIDTHS, barcode_regions
+from arar.barcodes import CODE39_RAW, WIDTHS, barcode_regions, decode_blurred_code39, decode_region
 from arar.detection import analyze_page, list_pages
 from arar.report_ocr import heading_distance, strip_heading
 from arar.stamps import Stamp
@@ -41,6 +42,28 @@ def report_image(value='NEW1234567', with_barcode=True, checksum_error=0):
     return image,box
 
 
+def blurred_symbol(widths,module=1.65,sigma=1.4):
+    """Bars as a low-resolution scan leaves them: narrow ones merge into grey."""
+    edges=(np.r_[0,np.cumsum(widths)]*module*10).astype(int)+400
+    row=np.zeros((edges[-1]+400)//10*10)
+    for a,b in zip(edges[:-1:2],edges[1::2]):
+        row[a:b]=1
+    symbol=np.tile(row.reshape(-1,10).mean(axis=1),(58,1))
+    symbol=cv2.GaussianBlur(symbol,(0,0),sigmaX=sigma,sigmaY=.1)
+    noise=np.random.default_rng(3).normal(0,3,symbol.shape)
+    return np.clip(250-190*symbol+noise,0,255).astype(np.uint8)
+
+
+def code39_widths(value,ratio=2):
+    return [w for c in '*'+value+'*' for w in [ratio if e.isupper() else 1 for e in CODE39_RAW[c]]+[1]][:-1]
+
+
+def code128_widths(value):
+    symbols=[104]+[ord(c)-32 for c in value]
+    symbols+=[(symbols[0]+sum(i*v for i,v in enumerate(symbols[1:],1)))%103,106]
+    return [int(c) for symbol in symbols for c in WIDTHS[symbol]]
+
+
 BLUE=[Stamp('blue',(1,1,20,20),.95)]
 
 
@@ -69,6 +92,31 @@ class HeadingTests(unittest.TestCase):
         regions=barcode_regions(np.asarray(image.convert('L')),288)
         self.assertEqual(len(regions),2)
         self.assertTrue(all(r.box[1]>150 and r.box[3]<320 for r in regions))
+
+
+class BlurredBarcodeTests(unittest.TestCase):
+    def test_merged_code39_bars_are_read_in_both_directions(self):
+        symbol=blurred_symbol(code39_widths('TEST12026163'))
+        box=(38,0,symbol.shape[1]-38,58)
+        self.assertEqual(decode_region(symbol,box,150)[0],[])     # the ordinary reader cannot
+        self.assertEqual(decode_blurred_code39(symbol,box).value,'TEST12026163')
+        self.assertEqual(decode_blurred_code39(symbol[::-1,::-1],box,True).value,'TEST12026163')
+
+    def test_other_or_too_blurred_symbols_give_no_value(self):
+        for symbol in (blurred_symbol(code128_widths('TEST12026163')),
+                       blurred_symbol(code39_widths('TEST12026163'),sigma=4)):
+            self.assertIsNone(decode_blurred_code39(symbol,(38,0,symbol.shape[1]-38,58)))
+
+    def test_whole_blurred_symbol_under_its_heading_is_found(self):
+        symbol=blurred_symbol(code39_widths('TEST12026163'))
+        image=Image.new('RGB',(1240,1754),(250,250,250))
+        ImageDraw.Draw(image).text((140,170),'RECEIVING REPORT NO',font=ImageFont.load_default(size=22),fill=(40,40,40))
+        image.paste(Image.fromarray(symbol),(100,200))
+        with tempfile.TemporaryDirectory() as folder:
+            source=Path(folder)/'scan.pdf'
+            image.save(source,'PDF',resolution=150,quality=95)
+            result=analyze_page(list_pages(source)[0])
+        self.assertEqual(result.barcode,'TEST12026163')
 
 
 class ReportFlowTests(unittest.TestCase):

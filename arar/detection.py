@@ -11,7 +11,7 @@ import cv2
 import numpy as np
 import pypdfium2 as pdfium
 
-from .barcodes import barcode_regions, decode_region
+from .barcodes import barcode_regions, decode_blurred_code39, decode_region
 from .models import Evidence, PageResult
 from .offline import local_path
 from .report_ocr import strip_heading
@@ -159,6 +159,11 @@ def find_report_barcodes(gray,dpi,cancel=None):
                 continue   # texture that is probably not a barcode at all
             # A reversed symbol is upside down, so its heading is below it.
             confidence,strip_box=_heading_beside(page,bars.box,(reversed_,) if found else (False,True),enlarge)
+            if confidence and not found:
+                # Only a headed barcode is worth the slower reading of merged bars.
+                reversed_=strip_box[1]>=bars.box[1]
+                blurred=decode_blurred_code39(page,bars.box,reversed_)
+                found=[blurred] if blurred else []
             read.append([bars.box,found,reversed_,confidence])
             if confidence:
                 headings.append((_rotated_box(strip_box,rotated,height),confidence))
@@ -223,7 +228,7 @@ def analyze_page(result,cancel=None, *, stamp_threshold=.85, scan_stamp_threshol
     # keeps it, so the value shown on the preview can be compared directly
     # with the setting used for this kind of page.
     evidence=[Evidence(s.kind,points(s.box),min(.99,s.strength*default),
-                       'Yuvarlak mühür'+(' (soluk mavi)' if s.pale_blue else '')) for s in stamps]
+                       ('Yarım basılmış mühür' if s.partial else 'Yuvarlak mühür')+(' (soluk mavi)' if s.pale_blue else '')) for s in stamps]
     heading_evidence=[Evidence('heading',points(box),confidence,'OCR: RECEIVING REPORT NO')
                       for box,confidence in headings]
     targets=[(b.value,points(box),min(confidence,b.score),b.kind+' / OCR başlığı')

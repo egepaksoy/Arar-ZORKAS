@@ -202,7 +202,8 @@ Bekleyen işler varken `.arar/` klasörünü silmeyin.
 
 Receiving Report barkodu olmayan sayfalarda bulunan diğer barkodlar yalnızca raporlanır,
 karara etki etmez. Mavi el yazısı, imzalar, tarih damgaları, tablolar ve küçük basılı
-daireler mühür sayılmaz.
+daireler mühür sayılmaz. Mor mühürler mavi sayılır. Yarım basılmış mavi mühürler de bulunur;
+halkası net değilse sayfa otomatik kapak olmaz, incelemeye alınır.
 
 ### Kullanıcı kararı
 

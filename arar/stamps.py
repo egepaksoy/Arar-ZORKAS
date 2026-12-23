@@ -6,7 +6,7 @@ from its surroundings and has text inside. Only then is its ink colour
 classified. Blue handwriting, date stamps and printed text are not rings, so
 they are not stamps; black stamps are found the same way as blue ones.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import cv2
 import numpy as np
@@ -19,6 +19,10 @@ MIN_RING_MM = 4.0       # Measured ring radius: QA stamps are 4.4 mm and up; cir
 BLUE_EXCESS = 27        # Median blue-over-red excess of blue stamp ink.
 PALE_DARKNESS = 60      # Below this darkness a bluish stamp is a pale one.
 BLACK_DARKNESS = 70     # Neutral ink at least this dark is black.
+PARTIAL_ARC = 140       # Degrees of clean outline a half-printed blue stamp must show.
+PARTIAL_MIN_MM, PARTIAL_MAX_MM = 6.5, 12   # Its radius; smaller arcs also occur in handwriting.
+CLEAN_ARC, ROUGH_ARC = .2, .5   # mm its edge may stray from a circle: certain / needs the user.
+PARTIAL_LIMIT = 1.2     # Stricter sensitivity settings than this accept full rings only.
 
 
 @dataclass(frozen=True)
@@ -28,6 +32,19 @@ class Stamp:
     confidence: float
     pale_blue: bool = False         # a faint stamp whose ink is still blue
     strength: float = 1.            # highest sensitivity at which it is still found
+    partial: bool = False           # only part of the ring was printed, and not cleanly
+
+
+def _blueness(drop):
+    """Blue excess of ink, from how much it darkens the paper per channel (RGB, last axis).
+
+    Blue ink absorbs red most and violet ink absorbs green most; both leave
+    blue brightest. Red and magenta ink does not leave blue above red.
+    """
+    over_red = drop[..., 0] - drop[..., 2]
+    over_green = drop[..., 1] - drop[..., 2]
+    violet = (over_green > over_red) & (over_red >= 6) & (over_red >= over_green * .35)
+    return np.where(violet, over_green, over_red)
 
 
 def _planes(rgb):
@@ -38,7 +55,7 @@ def _planes(rgb):
     pixels = rgb.astype(np.int16)
     ink = np.clip((paper - pixels).max(axis=2), 0, 255).astype(np.uint8)
     dark = np.clip(paper.mean(axis=2) - pixels.mean(axis=2), 0, 255)
-    excess = (pixels[:, :, 2] - pixels[:, :, 0]) - (paper[:, :, 2] - paper[:, :, 0])
+    excess = _blueness(paper - pixels)
     return ink, dark, excess
 
 
@@ -102,9 +119,10 @@ def _ink_colour(rgb, cx, cy, r):
         return None
     threshold = np.percentile(darkness[candidate], 60)
     strongest = crop[candidate & (darkness >= threshold)]
-    excess = (strongest[:, 2] - strongest[:, 0]) - (paper[2] - paper[0])
+    excess = _blueness(paper - strongest)
     dark = float(np.median(paper.mean() - strongest.mean(axis=1)))
-    blue_share = float((excess >= 18).mean())
+    # Pale ink cannot reach a fixed excess; its hue is judged against its own darkness.
+    blue_share = float((excess >= np.clip((paper.mean() - strongest.mean(axis=1)) * .4, 10, 18)).mean())
     # Stamps have a thin outline; a bold letter 'O' has a stroke that is a
     # large part of its radius.
     band = (dist >= r * .8) & (dist <= r * 1.2) & (darkness > max(12, threshold * .6))
@@ -178,6 +196,143 @@ def _blue_blobs(mask, mm):
     return circles
 
 
+def _longest_arc(hit, gap=3):
+    """Longest circular run per row of ``hit`` (rows: circles, columns: angles), and its start.
+
+    Breaks of up to ``gap`` angles inside the run are bridged.
+    """
+    n = hit.shape[1]
+    twice = np.c_[hit, hit]
+    length = np.zeros(len(hit), int)     # current run, up to its last hit
+    begin = np.zeros(len(hit), int)
+    last = np.full(len(hit), -n)
+    best, start = np.zeros(len(hit), int), np.zeros(len(hit), int)
+    for column in range(2 * n):
+        now = twice[:, column]
+        begin = np.where(now & (column - last > gap + 1), column, begin)
+        last = np.where(now, column, last)
+        length = np.where(now, np.minimum(column - begin + 1, n), 0)
+        better = length > best
+        best, start = np.where(better, length, best), np.where(better, begin, start)
+    return best, start % n
+
+
+def _arc_roughness(excess, level, cx, cy, r, angles, mm):
+    """How far the outer edge of an arc strays from a true circle, in mm (90th percentile).
+
+    A stamp outline is a machined circle; a chain of letters that happens to
+    follow one is uneven. The circle is refitted to the edge before measuring.
+    """
+    radii = np.arange(r + 1.2 * mm, r - 1.2 * mm, -.25)
+    x = (cx + np.outer(np.cos(angles), radii)).astype(np.float32)
+    y = (cy + np.outer(np.sin(angles), radii)).astype(np.float32)
+    inked = cv2.remap(excess.astype(np.float32), x, y, cv2.INTER_LINEAR) >= level
+    seen = inked.any(axis=1)
+    if seen.sum() < 12:
+        return np.inf
+    edge = radii[inked.argmax(axis=1)][seen]
+    px, py = edge * np.cos(angles[seen]), edge * np.sin(angles[seen])
+    use = np.ones(len(px), bool)
+    for _ in range(3):
+        fit, *_ = np.linalg.lstsq(np.c_[2 * px, 2 * py, np.ones(len(px))][use], (px**2 + py**2)[use], rcond=None)
+        error = np.abs(np.hypot(px - fit[0], py - fit[1]) - np.sqrt(max(0., fit[2] + fit[0]**2 + fit[1]**2)))
+        use = error <= np.percentile(error, 85)
+    return float(np.percentile(error, 90) / mm)
+
+
+def _partial_stamps(blue, excess, mm, sensitivity, cancel=None):
+    """Half-printed blue stamps: (cx, cy, r, arc in degrees) in work pixels.
+
+    A stamp pressed at an angle leaves only part of its ring, which neither
+    the circle search nor the full-ring test accepts. Circles are fitted
+    through the blue ink itself; one is kept when a long unbroken arc is thin,
+    has clean paper outside and has text inside. Handwriting has no such arc
+    and an empty loop has no text.
+    """
+    mask = blue.view(np.uint8)
+    joined = cv2.dilate(mask, np.ones((max(3, int(1.2 * mm)),) * 2, np.uint8))
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(joined)
+    h, w = blue.shape
+    angles = np.deg2rad(np.arange(0, 360, 3))
+    cos, sin = np.cos(angles), np.sin(angles)
+    rng = np.random.default_rng(0)    # the same page always gives the same result
+
+    def sample(source, cx, cy, r, step=1):
+        x = np.rint(cx[:, None] + r[:, None] * cos[::step]).astype(int)
+        y = np.rint(cy[:, None] + r[:, None] * sin[::step]).astype(int)
+        inside = (x >= 0) & (x < w) & (y >= 0) & (y < h)
+        return source[np.clip(y, 0, h - 1), np.clip(x, 0, w - 1)] & inside
+
+    found = []
+    for label in range(1, count):
+        if cancel is not None and cancel.is_set():
+            return []
+        x, y, bw, bh, _ = stats[label]
+        if max(bw, bh) < 1.6 * PARTIAL_MIN_MM * mm or min(bw, bh) < .6 * PARTIAL_MIN_MM * mm or max(bw, bh) > 80 * mm:
+            continue
+        # Soft scans surround every stroke with a halo that joins the outline to
+        # the text; half of this ink's own strength separates them again.
+        own = blue[y:y+bh, x:x+bw] & (labels[y:y+bh, x:x+bw] == label)
+        if own.sum() < 40:
+            continue
+        level = np.percentile(excess[y:y+bh, x:x+bw][own], 90) * .5
+        core = blue & (excess >= level)   # the text need not touch the outline
+        near = cv2.dilate(core.view(np.uint8), np.ones((3, 3), np.uint8)) > 0
+        ys, xs = np.nonzero(own & core[y:y+bh, x:x+bw])
+        if len(xs) < 40:
+            continue
+        points = np.c_[xs + x, ys + y].astype(float)
+        a, b, c = (points[rng.integers(0, len(points), 4000)] for _ in range(3))
+        ab, ac = b - a, c - a
+        cross = 2 * (ab[:, 0] * ac[:, 1] - ab[:, 1] * ac[:, 0])
+        usable = np.abs(cross) > mm * mm
+        a, ab, ac, cross = a[usable], ab[usable], ac[usable], cross[usable]
+        ab2, ac2 = (ab ** 2).sum(axis=1), (ac ** 2).sum(axis=1)
+        ux = (ac[:, 1] * ab2 - ab[:, 1] * ac2) / cross
+        uy = (ab[:, 0] * ac2 - ac[:, 0] * ab2) / cross
+        r = np.hypot(ux, uy)
+        fits = (r >= PARTIAL_MIN_MM * mm) & (r <= PARTIAL_MAX_MM * mm)
+        cx, cy, r = a[fits, 0] + ux[fits], a[fits, 1] + uy[fits], r[fits]
+        if not len(r):
+            continue
+        # A coarse look at every circle, then a close one around the best few.
+        coarse = sample(near, cx, cy, r, 4) & ~sample(core, cx, cy, r + mm, 4)
+        best = np.argsort(-coarse.sum(axis=1), kind='stable')[:25]
+        if coarse[best[0]].sum() * 12 < PARTIAL_ARC * sensitivity * .7:
+            continue
+        shift = np.r_[np.zeros((1, 3)), rng.normal(0, .25 * mm, (19, 3))]
+        cx, cy, r = ((v[best][:, None] + shift[:, i]).ravel() for i, v in enumerate((cx, cy, r)))
+        keep = (r >= PARTIAL_MIN_MM * mm) & (r <= PARTIAL_MAX_MM * mm)
+        cx, cy, r = cx[keep], cy[keep], r[keep]
+        if not len(r):
+            continue
+        edge = sample(near, cx, cy, r) & ~sample(core, cx, cy, r + mm) & ~sample(core, cx, cy, r + 1.8 * mm)
+        arc, start = _longest_arc(edge)
+        k = int(np.argmax(arc))
+        degrees = int(arc[k]) * 3
+        if degrees < PARTIAL_ARC * sensitivity:
+            continue
+        chosen = (start[k] + np.arange(arc[k])) % len(angles)
+        one = (cx[k:k+1], cy[k:k+1], r[k:k+1])
+        if edge[k, chosen].mean() < .85:
+            continue
+        # Thin outline: just inside it there is mostly paper (a blurred ring is wider).
+        if min(sample(core, one[0], one[1], one[2] - depth * mm)[0, chosen].mean() for depth in (1.1, 1.6, 2.1)) > .6:
+            continue
+        rough = _arc_roughness(excess, level, cx[k], cy[k], r[k], angles[chosen], mm)
+        if rough > ROUGH_ARC:
+            continue
+        # Text on the side of the arc that was printed.
+        yy, xx = np.ogrid[:h, :w]
+        inner = np.hypot(xx - cx[k], yy - cy[k]) <= r[k] - 1.2 * mm
+        middle = angles[chosen[len(chosen) // 2]]
+        printed = inner & ((xx - cx[k]) * np.cos(middle) + (yy - cy[k]) * np.sin(middle) > 0)
+        if not .05 <= core[printed].mean() <= .75:
+            continue
+        found.append((float(cx[k]), float(cy[k]), float(r[k]), degrees, rough))
+    return found
+
+
 def find_stamps(rgb, dpi, *, exclude=(), faint_blue_as_blue=False, sensitivity=1., cancel=None):
     """Return the round stamps on an RGB page image (numpy array, ``dpi`` resolution).
 
@@ -198,6 +353,7 @@ def find_stamps(rgb, dpi, *, exclude=(), faint_blue_as_blue=False, sensitivity=1
     candidates = [(*c, False) for c in circles[0]] if circles is not None else []
     candidates += [(*c, True) for c in _blue_blobs(masks[1], mm)]
     s = sensitivity
+    partial = _partial_stamps(masks[1], excess, mm, s, cancel) if s <= PARTIAL_LIMIT else []
     found = []
     for cx, cy, r, from_patch in candidates:
         if cancel is not None and cancel.is_set():
@@ -231,14 +387,36 @@ def find_stamps(rgb, dpi, *, exclude=(), faint_blue_as_blue=False, sensitivity=1
         kind = 'blue' if pale and faint_blue_as_blue else 'faint' if pale else kind
         found.append((score, Stamp(kind, (px - radius, py - radius, px + radius, py + radius), confidence, pale,
                                    strength)))
+    for cx, cy, r, degrees, rough in partial:
+        px, py, radius = cx / factor, cy / factor, r / factor
+        if any(x0 <= px <= x1 and y0 <= py <= y1 for x0, y0, x1, y1 in exclude):
+            continue
+        colour = _ink_colour(rgb, px, py, radius)
+        if colour is None or colour[0] not in ('blue', 'pale_blue'):
+            continue
+        pale = colour[0] == 'pale_blue'
+        # An uneven arc may be dense writing: it is reported, but as a stamp the
+        # user has to confirm, so it never makes an automatic cover.
+        uncertain = rough > CLEAN_ARC
+        # Score 0: a full ring found at the same place describes it better.
+        found.append((0., Stamp('faint' if uncertain or pale and not faint_blue_as_blue else 'blue',
+                                (px - radius, py - radius, px + radius, py + radius),
+                                min(1., degrees / 360 + .3), pale,
+                                min(PARTIAL_LIMIT, degrees / PARTIAL_ARC), uncertain)))
     # Overlapping circles describe the same stamp: keep the strongest.
     found.sort(key=lambda item: item[0], reverse=True)
     kept = []
     for _, stamp in found:
         cx, cy = (stamp.box[0] + stamp.box[2]) / 2, (stamp.box[1] + stamp.box[3]) / 2
         r = (stamp.box[2] - stamp.box[0]) / 2
-        if any(np.hypot(cx - (k.box[0] + k.box[2]) / 2, cy - (k.box[1] + k.box[3]) / 2)
-               < max(r, (k.box[2] - k.box[0]) / 2) * .8 for k in kept):
-            continue
-        kept.append(stamp)
+        same = next((i for i, k in enumerate(kept)
+                     if np.hypot(cx - (k.box[0] + k.box[2]) / 2, cy - (k.box[1] + k.box[3]) / 2)
+                     < max(r, (k.box[2] - k.box[0]) / 2) * .8), None)
+        if same is None:
+            kept.append(stamp)
+        elif stamp.strength > kept[same].strength and stamp.kind == kept[same].kind:
+            # Either reading keeps the stamp, so the more tolerant one sets the limit.
+            kept[same] = replace(kept[same], strength=stamp.strength)
+    if any(not stamp.partial for stamp in kept):
+        kept = [stamp for stamp in kept if not stamp.partial]   # nothing left to ask about
     return kept

@@ -279,15 +279,172 @@ def read_barcodes(image, stride=6):
     return [b for b in found if b.box[3]-b.box[1] >= max(2,stride)]
 
 
+def _code39_profiles(ratio, module, sigma, length, lead):
+    """Blurred darkness of every Code 39 character at 8 sub-pixel shifts: [shift, character, pixel].
+
+    The character starts ``lead`` pixels into each row.
+    """
+    fine, margin = 8, 8
+    raw = np.zeros((len(CODE39_RAW), (length+2*margin)*fine), np.float32)
+    for row, pattern in zip(raw, CODE39_RAW.values()):
+        at = float((margin+lead)*fine)
+        for index, element in enumerate(pattern):
+            end = at+module*fine*(ratio if element.isupper() else 1.)
+            if index % 2 == 0:
+                a, b = int(at), int(end)
+                row[a:b] = 1
+                row[a] -= at-a
+                row[b] += end-b
+            at = end
+    raw = cv2.GaussianBlur(raw, (0, 0), sigmaX=sigma*fine, sigmaY=1e-3)
+    total = np.cumsum(np.pad(raw, ((0, 0), (1, 0))), axis=1)
+    pixels = np.arange(length)*fine
+    # Moving the character right by s/8 pixel is sampling s steps further left.
+    return np.stack([(total[:, margin*fine-s+pixels+fine]-total[:, margin*fine-s+pixels])/fine for s in range(fine)])
+
+
+def _fit_code39(row, x0, x1, count, ratio, sigma):
+    """Best text of ``count`` characters between two edges: (text, misfit, clarity).
+
+    misfit is the unexplained share of the signal (0-1). clarity is the worst
+    character's error relative to its runner-up: near 1 means a guess.
+    """
+    names = list(CODE39_RAW)
+    star = names.index('*')
+    module = (x1-x0)/(count*(7+3*ratio)-1)
+    cell = module*(7+3*ratio)
+    length = int(cell+6*sigma)+4
+    pad = int(3*sigma)+1
+    offsets = x0+np.arange(count)*cell
+    steps = np.rint(offsets*8).astype(int)
+    starts, shifts = steps//8-pad, steps % 8
+    if starts[0] < 0 or starts[-1]+length > len(row):
+        return None
+    tables = _code39_profiles(ratio, module, sigma, length, pad)[shifts]
+    chosen = list(tables.mean(axis=1))   # unknown neighbours: an average character
+    text = [-1]*count
+    clarity = 1.
+    scale, base = float(np.percentile(row, 95)-np.percentile(row, 5)), float(np.percentile(row, 5))
+    for _ in range(3):
+        model = np.zeros(len(row))
+        for start, profile in zip(starts, chosen):
+            model[start:start+length] += profile
+        clarity = 0.
+        for i, (start, table) in enumerate(zip(starts, tables)):
+            others = model[start:start+length]-chosen[i]
+            error = ((table+others-(row[start:start+length]-base)/scale)**2).sum(axis=1)
+            order = np.argsort(error)
+            text[i] = int(order[0])
+            clarity = max(clarity, float(np.sqrt(error[order[0]]/max(1e-9, error[order[1]]))))
+            model[start:start+length] = others+table[text[i]]
+            chosen[i] = table[text[i]]
+        design = np.c_[model, np.ones(len(row))]
+        (scale, base), *_ = np.linalg.lstsq(design, row, rcond=None)
+        if scale <= 0:
+            return None
+    misfit = float(np.std(row-design@[scale, base])/max(1e-6, np.std(row)))
+    if text[0] != star or text[-1] != star or star in text[1:-1]:
+        return None
+    return ''.join(names[i] for i in text[1:-1]), misfit, clarity
+
+
+def decode_blurred_code39(gray, box, reversed_=False):
+    """Read a Code 39 symbol whose narrow bars have run together, or return None.
+
+    Low-resolution scans leave narrow bars about 1.5 pixels wide: they merge
+    into grey and have no edges to measure. Every character is instead
+    compared with how it would look at that blur. Code 39 has no checksum, so
+    the value counts only if the whole symbol is explained, every character
+    clearly beats its runner-up and separate halves of the bars agree.
+    """
+    x0, y0, x1, y1 = box
+    height = y1-y0
+    if height < 8:
+        return None
+    pad = 14
+    left = max(0, x0-pad)
+    crop = gray[y0+height//8:y1-height//8, left:x1+pad].astype(np.float32)
+    paper = float(np.percentile(gray[max(0, y0-height//3):y1+height//3, left:x1+pad], 95))
+    crop = np.pad(np.clip(paper-crop, 0, None), ((0, 0), (pad, pad)))
+    if reversed_:
+        crop = crop[:, ::-1]
+    half = crop.shape[0]//2
+    whole = crop.mean(axis=0).astype(float)
+    inked = np.flatnonzero(whole > np.percentile(whole, 90)*.3)
+    if not len(inked) or inked[-1]-inked[0] < 60:
+        return None
+    first, last = float(inked[0]), float(inked[-1]+1)
+    fits = []
+    for ratio in (2., 2.5, 3.):
+        for count in range(5, 45):
+            module = (last-first)/(count*(7+3*ratio)-1)
+            if not 1.2 <= module <= 4:
+                continue
+            for sigma in (.9, 1.5):
+                fit = _fit_code39(whole, first, last, count, ratio, sigma)
+                if fit:
+                    fits.append((fit[1], count, ratio, sigma))
+    fits.sort()
+
+    best = None
+    for _, count, ratio, sigma in fits[:3]:
+        # Follow the misfit downhill over both edges and the blur.
+        at, step = [first, last, sigma], [1., 1., .4]
+        fit = _fit_code39(whole, first, last, count, ratio, sigma)
+        for _ in range(3):
+            for axis in range(3):
+                for sign in (-1, 1):
+                    tried = list(at)
+                    tried[axis] += sign*step[axis]
+                    if tried[2] < .4:
+                        continue
+                    other = _fit_code39(whole, tried[0], tried[1], count, ratio, tried[2])
+                    if other and other[1] < fit[1]:
+                        fit, at = other, tried
+            step = [v/2 for v in step]
+        if best is None or fit[1] < best[0]:
+            best = (fit[1], at, count, ratio)
+    if best is None:
+        return None
+    _, at, count, ratio = best
+    readings = [_fit_code39(part.mean(axis=0).astype(float), at[0], at[1], count, ratio, at[2])
+                for part in (whole[None], crop[:half], crop[half:])]
+    if any(r is None or r[1] > .35 or r[2] > .75 or r[0] != readings[0][0] for r in readings):
+        return None
+    value = readings[0][0].strip()
+    if not value:
+        return None
+    return Barcode(value, (int(x0), int(y0), int(x1), int(y1)), 1-max(r[1] for r in readings), 'Code 39 (bulanık)')
+
+
 def barcode_regions(gray, dpi):
     """Boxes of 1D barcodes with vertical bars in a grayscale page (numpy array).
+
+    Bars that have blurred into grey are no darker than their own small
+    neighbourhood, so parts of such a symbol are missed. A second look with a
+    neighbourhood wide enough to include paper restores its full width.
+    """
+    regions = _regions(gray, dpi, max(15, int(dpi/4)) | 1)
+    for wide in _regions(gray, dpi, int(dpi*1.5) | 1):
+        a = wide.box
+        inside = [r for r in regions if r.box[0] < a[2] and a[0] < r.box[2] and r.box[1] < a[3] and a[1] < r.box[3]]
+        if any(r.box[2]-r.box[0] >= .97*(a[2]-a[0]) for r in inside):
+            continue
+        # Never merge separate codes or swallow a taller one.
+        if len(inside) > 1 and wide.regularity < .8 or any(r.box[3]-r.box[1] > 1.5*(a[3]-a[1]) for r in inside):
+            continue
+        regions = [r for r in regions if r not in inside]+[wide]
+    return regions
+
+
+def _regions(gray, dpi, block):
+    """Barcode regions whose bars are darker than the mean of a ``block`` sized neighbourhood.
 
     Only tall vertical strokes are kept, then strokes a few pixels apart are
     joined. Bars are tall and close together, so they form a block; letters
     are too short to survive, and table rules are too far apart to join.
     Every column of a real symbol is then mostly bar or mostly space.
     """
-    block = max(15, int(dpi/4)) | 1
     dark = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV, block, 12)
     tall = max(8, int(dpi*.12))
     strokes = cv2.morphologyEx(dark, cv2.MORPH_OPEN, np.ones((tall, 1), np.uint8))
