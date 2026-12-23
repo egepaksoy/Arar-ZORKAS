@@ -1109,6 +1109,10 @@ class ArarApp:
         first=self._resume_index()
         if first is None or self.scan_job_id:
             return self.pages
+        if any(page.split for page in self.pages):
+            # Only a separator closes a document, also across PDFs.
+            return self.pages[:next((i+1 for i in reversed(range(first))
+                                     if self.pages[i].effective_state=='separator'),0)]
         start=first
         while start>0 and self.pages[start-1].source==self.pages[first].source:
             start-=1
@@ -1172,6 +1176,11 @@ class ArarApp:
         start=self._resume_index()
         if self.busy or start is None:
             return
+        if any(page.split!=self.settings.split_text for page in self.pages[:start]):
+            # The splitting setting changed: earlier pages were read for other
+            # rules. Manual decisions are kept.
+            self.analyze()
+            return
         self.cancel.clear()
         self.operation='analysis'
         self.review_during_analysis=False
@@ -1193,7 +1202,13 @@ class ArarApp:
         review_plain=self.settings.review_plain_stamp
         pause_setting=self.settings.pause_on_cover_or_review
         duplicate_action=self.settings.duplicate_cover
+        separator_barcode=self.settings.separator_barcode
+        split=self.settings.split_by_separator
         def work():
+            # Whether the document being collected already has pages (splitting only).
+            filled=False
+            for page in snapshot[:start]:
+                filled=page.effective_state!='separator' and (filled or page.effective_state!='cancelled')
             previous=next((p for p in reversed(snapshot[:start]) if p.effective_state not in SKIPPED_STATES),None)
             paused=None
             for i,page in enumerate(snapshot[start:],start):
@@ -1204,11 +1219,21 @@ class ArarApp:
                                  scan_stamp_threshold=scan_stamp_threshold,
                                  review_missing_stamp=review_missing_stamp,
                                  faint_blue_as_blue=faint_blue_as_blue,
-                                 first_page=opens_pdf(snapshot,i))
+                                 first_page=opens_pdf(snapshot,i),
+                                 separator_barcode=separator_barcode,split=split)
                 except Exception as exc:
                     page.state,page.reason='review','Sayfa işlenemedi: '+str(exc)
+                    page.split=separator_barcode if split else ''
                 if self.cancel.is_set():
                     break
+                if split:
+                    self.events.put(('page',i,page))
+                    state=page.effective_state
+                    if pause_setting and i+1<len(snapshot) and (state=='review' or state=='separator' and filled):
+                        paused=i
+                        break
+                    filled=state!='separator' and (filled or state!='cancelled')
+                    continue
                 apply_stamp_rule(page,review_mixed,review_plain)
                 apply_cover_continuation_rule(snapshot,i)
                 ask=apply_duplicate_rule(snapshot,i,duplicate_action)
@@ -1446,6 +1471,14 @@ class ArarApp:
                     paths=write_archive(groups,folder,job_id,job['original'])
                     self.scan_store.finish(job)
                 else:
+                    if any(page.split for page in ready):
+                        # One run of pages across all PDFs: its documents stay together.
+                        folder=reserve_archive(archive_root,'Manuel')
+                        folders.append(folder)
+                        sources=dict.fromkeys(page.source for group in groups for page in group.pages)
+                        paths.extend(write_archive(groups,folder,uuid.uuid4().hex,'; '.join(sources)))
+                        self.events.put(('archived',paths,job_id))
+                        return
                     for source in dict.fromkeys(group.pages[0].source for group in groups):
                         folder=reserve_archive(archive_root,'Manuel')
                         folders.append(folder)
@@ -1491,6 +1524,7 @@ class ArarApp:
         tabs=ttk.Notebook(dialog)
         tabs.grid(row=0,column=0,sticky='nsew',padx=20,pady=(16,0))
         general=tk.Frame(tabs,bg=WHITE)
+        separators=tk.Frame(tabs,bg=WHITE)
         accuracy=tk.Frame(tabs,bg=WHITE)
         decisions=tk.Frame(tabs,bg=WHITE)
         examples=tk.Frame(tabs,bg=WHITE)
@@ -1500,6 +1534,7 @@ class ArarApp:
         tabs.add(decisions,text='Mühür kararları')
         tabs.add(examples,text='Örnek dosyalar')
         tabs.add(scanning,text='Otomatik tarama')
+        tabs.add(separators,text='Ayraç')
 
         self.label(general,'Belge gruplama',size=17,bold=True).pack(anchor='w',padx=20,pady=(18,8))
         grouping=tk.StringVar(value=self.settings.grouping)
@@ -1521,13 +1556,34 @@ class ArarApp:
         self.label(general,'Devam sayfasından sonra kapak ya da inceleme sayfası gelince tarama durur. Tamamlanan '
                    'belgeleri Onayla ve kaydet ile kaydedip zımbalama vb. yapabilir, Taramaya devam et ile sürdürebilirsiniz.',
                    size=9,color=MUTED,justify='left',wraplength=555).pack(anchor='w',padx=20,pady=(4,0))
-        self.label(general,'Ayraç sayfaları',size=12,bold=True).pack(anchor='w',padx=20,pady=(12,6))
+
+        def note(parent,text):
+            self.label(parent,text,size=9,color=MUTED,justify='left',wraplength=555).pack(anchor='w',padx=20,pady=(4,0))
+        self.label(separators,'Ayraç sayfaları',size=17,bold=True).pack(anchor='w',padx=20,pady=(18,8))
+        self.label(separators,'Ayraç barkodu veya barkodun içindeki yazı',size=12,bold=True).pack(anchor='w',padx=20,pady=(4,6))
+        separator_barcode=tk.StringVar(value=self.settings.separator_barcode)
+        ttk.Entry(separators,textvariable=separator_barcode).pack(fill='x',padx=20)
+        note(separators,'Barkodunun değerinde bu yazı geçen her sayfa ayraçtır; sayfanın rengi ve üzerindeki diğer '
+             'yazılar önemsizdir. Örnek: AYRAC yazarsanız AYRAC-001 ve AYRAC-002 de ayraç olur. En az 3 karakter '
+             'girin; birden fazla değeri virgülle ayırın.')
+        note(separators,'Boş bırakılırsa barkoda bakılmaz; yazısız renkli sayfalar (boş veya yalnızca barkodlu) ayraç sayılır.')
+        self.label(separators,'Belgeleri ayırma',size=12,bold=True).pack(anchor='w',padx=20,pady=(18,6))
+        split_by_separator=tk.BooleanVar(value=self.settings.split_by_separator)
+        ttk.Checkbutton(separators,text='PDF\'leri kapağa göre değil, ayraç sayfasına göre ayır',
+                        variable=split_by_separator).pack(anchor='w',padx=20)
+        note(separators,'Açıkken ayraç gelinceye veya PDF\'ler bitinceye kadar tüm sayfalar, tarandıkları sırayla '
+             've değiştirilmeden aynı dosyaya kaydedilir. Arada ayraç yoksa listedeki farklı PDF\'ler de birleşir. '
+             'Kapak, mühür ve belge gruplama kuralları uygulanmaz.')
+        note(separators,'Dosya adı, belgedeki ilk Receiving Report numarasıdır; numara yoksa Belge_001, Belge_002… '
+             'verilir. Otomatik klasör izlemede her tarama dosyası kendi içinde ayrılır.')
+        self.label(separators,'Görünürlük',size=12,bold=True).pack(anchor='w',padx=20,pady=(18,6))
         show_separators=tk.BooleanVar(value=self.settings.show_separators)
-        ttk.Checkbutton(general,text='Ayraç sayfalarını sayfa listesinde ve önizlemede göster',
+        ttk.Checkbutton(separators,text='Ayraç sayfalarını sayfa listesinde ve önizlemede göster',
                         variable=show_separators).pack(anchor='w',padx=20)
-        self.label(general,'Taramada belgelerin arasına konan yazısız renkli sayfalar (boş veya yalnızca barkodlu) '
-                   'belgelere eklenmez ve hiçbir zaman kaydedilmez. Bu seçenek yalnızca görünmelerini belirler.',
-                   size=9,color=MUTED,justify='left',wraplength=555).pack(anchor='w',padx=20,pady=(4,0))
+        note(separators,'Ayraç sayfaları belgelere eklenmez ve hiçbir zaman kaydedilmez. Bu seçenek yalnızca '
+             'görünmelerini belirler.')
+        note(separators,'Ayraç barkodunu veya ayırma seçeneğini değiştirdikten sonra analizi yeniden başlatın. '
+             'Analizi bitmiş taramalar analiz edildikleri ayarla kaydedilir.')
 
         self.label(accuracy,'Mühür eşleşme eşiği',size=17,bold=True).pack(anchor='w',padx=20,pady=(18,12))
         review_missing=tk.BooleanVar(value=self.settings.review_missing_stamp)
@@ -1697,6 +1753,7 @@ class ArarApp:
                     notify_analysis_done=notify_done.get(),pause_on_cover_or_review=pause_new.get(),stamp_threshold=stamp,
                     scan_stamp_threshold=scan,
                     faint_blue_as_blue=faint_blue.get(),show_separators=show_separators.get(),
+                    separator_barcode=separator_barcode.get().strip(),split_by_separator=split_by_separator.get(),
                     duplicate_cover=duplicate_cover.get(),
                     review_missing_stamp=review_missing.get(),
                     review_mixed_stamp=review_mixed.get(),review_plain_stamp=review_plain.get(),
@@ -1709,13 +1766,15 @@ class ArarApp:
                 return
             if updated.grouping!=self.settings.grouping:
                 self.scan_problems.clear()  # Cached save problems depend on the grouping.
+            reanalyze=(self.pages and (updated.separator_barcode,updated.split_by_separator)!=
+                       (self.settings.separator_barcode,self.settings.split_by_separator))
             rows_changed=updated.show_separators!=self.settings.show_separators
             self.settings=updated
             dialog.destroy()
             if rows_changed:
                 self._refresh()
             self._refresh_summary()
-            self.status_var.set('Ayarlar kaydedildi.')
+            self.status_var.set('Ayarlar kaydedildi.'+(' Ayraç ayarı için analizi yeniden başlatın.' if reanalyze else ''))
         def restore_defaults():
             defaults=Settings()
             input_dirs.clear()
@@ -1726,6 +1785,7 @@ class ArarApp:
                 (review_missing,defaults.review_missing_stamp),
                 (faint_blue,defaults.faint_blue_as_blue),
                 (show_separators,defaults.show_separators),
+                (separator_barcode,defaults.separator_barcode),(split_by_separator,defaults.split_by_separator),
                 (duplicate_cover,defaults.duplicate_cover),
                 (review_mixed,defaults.review_mixed_stamp),(review_plain,defaults.review_plain_stamp),
                 (stamp_value,defaults.stamp_threshold),(scan_value,defaults.scan_stamp_threshold),
@@ -1839,7 +1899,8 @@ class ArarApp:
                                         if event[1] else 'Analiz tamamlandı. İnceleme bekleyen sayfaları kontrol edin.')
                     review=paused if paused is not None else next(
                         (i for i,p in enumerate(self.pages) if p.effective_state=='review'),None)
-                    if review is not None and (paused is not None or not self.review_during_analysis):
+                    if (review is not None and self.page_tree.exists(str(review))
+                            and (paused is not None or not self.review_during_analysis)):
                         self.page_tree.selection_set(str(review))
                         self.page_tree.see(str(review))
                     if (paused is not None and not self.closing and self.pages[paused].duplicate_cover
@@ -1851,7 +1912,11 @@ class ArarApp:
                         else:
                             self.status_var.set('Analiz tamamlandı. İnceleme bekleyen sayfaları kontrol edin.')
                         continue
-                    if paused is not None and not self.closing:
+                    if paused is not None and not self.closing and self.pages[paused].effective_state=='separator':
+                        messagebox.showinfo('Tarama durduruldu',
+                            'Ayraç sayfası bulundu; önceki belge tamamlandı. Onayla ve kaydet ile kaydedebilir, '
+                            'Taramaya devam et ile sürdürebilirsiniz.',parent=self.root)
+                    elif paused is not None and not self.closing:
                         messagebox.showinfo('Tarama durduruldu',
                             'Tarama sırasında kapak sayfası veya kapak olabilecek bir sayfa bulundu; tarama durduruldu.'
                             '\n\nTaramaya devam et düğmesine basarak devam ettirebilirsiniz.',parent=self.root)

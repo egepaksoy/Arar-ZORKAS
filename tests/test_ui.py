@@ -950,6 +950,70 @@ class DesktopTests(unittest.TestCase):
         self.run_analysis(states,start=True).assert_not_called()
         self.assertEqual(self.app._export_pages(),self.app.pages)
 
+    def split_analysis(self,page,*args,separator_barcode='',split=False,**kwargs):
+        page.state='separator' if page.index==1 else 'attachment'
+        page.split=separator_barcode if split else ''
+        return page
+
+    def test_separator_settings_are_checked_saved_and_fit_in_dialog(self):
+        with patch('arar.models.ROOT',Path(self.temp.name)):
+            self.app.show_settings()
+            self.root.update()
+            dialog=next(widget for widget in self.root.winfo_children() if isinstance(widget,tk.Toplevel))
+            tabs=next(widget for widget in dialog.winfo_children() if widget.winfo_class()=='TNotebook')
+            tabs.select(5)
+            self.root.update()
+            tab=dialog.nametowidget(tabs.tabs()[5])
+            for widget in tab.winfo_children():
+                self.assertLessEqual(widget.winfo_y()+widget.winfo_reqheight(),tab.winfo_height())
+            next(widget for widget in self.descendants(tab) if widget.winfo_class()=='TCheckbutton'
+                 and 'ayraç sayfasına göre ayır' in widget.cget('text')).invoke()
+            save=next(widget for widget in self.descendants(dialog) if widget.winfo_class()=='TButton'
+                      and widget.cget('text')=='Ayarları kaydet')
+            with patch('arar.app.messagebox.showerror') as error:
+                save.invoke()
+                error.assert_called_once()          # no barcode text yet
+            next(widget for widget in self.descendants(tab) if widget.winfo_class()=='TEntry').insert(0,' AYRAC ')
+            save.invoke()
+            self.root.update()
+            loaded=Settings.load()
+            self.assertEqual((loaded.separator_barcode,loaded.split_by_separator),('AYRAC',True))
+
+    def test_splitting_pauses_at_a_separator_and_saves_across_pdfs(self):
+        second=Path(self.temp.name)/'second.pdf'
+        second.write_bytes(self.source.read_bytes())
+        self.app.pages=[PageResult(str(self.source),i) for i in range(2)]+[PageResult(str(second),i) for i in range(2)]
+        self.app.sources=[str(self.source),str(second)]
+        archive=Path(self.temp.name)/'archive'
+        self.app.settings=Settings(notify_analysis_done=False,pause_on_cover_or_review=True,separator_barcode='AYRAC',
+                                   split_by_separator=True,archive_dir=str(archive))
+        self.app._refresh()
+        with patch('arar.app.analyze_page',side_effect=self.split_analysis), \
+                patch('arar.app.messagebox.showinfo') as info:
+            self.app.analyze()
+            self.pump_until(lambda:not self.app.busy)
+            self.assertIn('Ayraç',info.call_args.args[1])
+            self.assertEqual([p.state for p in self.app.pages],['attachment','separator','pending','pending'])
+            self.assertEqual(len(self.app._export_pages()),2)       # the closed document can be saved now
+            self.app.continue_analysis()
+            self.pump_until(lambda:not self.app.busy)
+            self.app.pages[1].decision='attachment'                  # not a separator after all: PDFs join
+            self.app._refresh_summary()
+            self.app.export()
+            self.pump_until(lambda:not self.app.busy)
+        saved=list(archive.rglob('*.pdf'))
+        self.assertEqual([path.name for path in saved],['Belge_001.pdf'])
+        from pypdf import PdfReader
+        self.assertEqual(len(PdfReader(saved[0]).pages),3)
+
+    def test_changed_splitting_setting_restarts_a_stopped_analysis(self):
+        self.app.pages[0].state='cover'
+        self.app.settings=Settings(notify_analysis_done=False,separator_barcode='AYRAC',split_by_separator=True)
+        with patch('arar.app.analyze_page',side_effect=self.split_analysis):
+            self.app.continue_analysis()
+            self.pump_until(lambda:not self.app.busy)
+        self.assertEqual([page.split for page in self.app.pages],['AYRAC','AYRAC'])
+
     def test_pause_setting_is_saved(self):
         with patch('arar.models.ROOT',Path(self.temp.name)):
             self.app.show_settings()
@@ -1017,7 +1081,8 @@ class DesktopTests(unittest.TestCase):
             self.pump_until(lambda:not self.app.busy)
         self.assertEqual(values,[{'stamp_threshold':.78,'scan_stamp_threshold':.68,
                                  'review_missing_stamp':True,
-                                 'faint_blue_as_blue':True,'first_page':first} for first in (True,False)])
+                                 'faint_blue_as_blue':True,'first_page':first,
+                                 'separator_barcode':'','split':False} for first in (True,False)])
 
     def test_review_while_next_page_is_analyzing(self):
         entered=threading.Event()
@@ -1219,8 +1284,10 @@ class DesktopTests(unittest.TestCase):
             self.app.show_settings()
             self.root.update()
             dialog=next(widget for widget in self.root.winfo_children() if isinstance(widget,tk.Toplevel))
-            general=dialog.nametowidget(next(widget for widget in dialog.winfo_children()
-                                             if widget.winfo_class()=='TNotebook').tabs()[0])
+            tabs=next(widget for widget in dialog.winfo_children() if widget.winfo_class()=='TNotebook')
+            tabs.select(5)
+            self.root.update()
+            general=dialog.nametowidget(tabs.tabs()[5])
             option=next(widget for widget in self.descendants(general) if widget.winfo_class()=='TCheckbutton'
                         and widget.cget('text')=='Ayraç sayfalarını sayfa listesinde ve önizlemede göster')
             self.assertFalse(option.instate(['selected']))

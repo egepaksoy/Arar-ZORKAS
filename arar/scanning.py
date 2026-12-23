@@ -276,9 +276,12 @@ class ScanWorker:
                              scan_stamp_threshold=settings.scan_stamp_threshold/100,
                              review_missing_stamp=settings.review_missing_stamp,
                              faint_blue_as_blue=settings.faint_blue_as_blue,
-                             first_page=opens_pdf(pages,number))
+                             first_page=opens_pdf(pages,number),
+                             separator_barcode=settings.separator_barcode,split=settings.split_by_separator)
                 if self.interrupted(job):
                     return
+                if page.split:
+                    continue  # cover, stamp and duplicate rules do not apply
                 apply_stamp_rule(page,settings.review_mixed_stamp,settings.review_plain_stamp)
                 apply_cover_continuation_rule(pages,number)
                 apply_duplicate_rule(pages,number,settings.duplicate_cover)
@@ -409,6 +412,8 @@ def approval_problem(status,pages,error='',*,grouping='shared',reviewing=False):
     if unassigned:
         return (f'{len(unassigned)} devam sayfası bir kapağa bağlanamadı (ID {listed(unassigned)}). '
                 f'{go} kapak sayfasını belirleyin.')
+    if not groups and any(page.split for page in pages):
+        return 'Ayraçlardan başka kaydedilecek sayfa yok.'
     if not groups:
         return 'Kapak sayfası bulunamadı. '+('Bir sayfayı kapak olarak işaretleyin.' if reviewing else 'Taramayı inceleyin.')
     return ''

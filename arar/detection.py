@@ -12,7 +12,7 @@ import numpy as np
 import pypdfium2 as pdfium
 
 from .barcodes import barcode_regions, decode_blurred_code39, decode_region
-from .models import Evidence, PageResult
+from .models import Evidence, PageResult, separator_match
 from .offline import local_path
 from .report_ocr import strip_heading
 from .separators import is_separator
@@ -134,7 +134,7 @@ def _stacked(upper,lower,reversed_):
     return 0<=gap<=.4*(upper[3]-upper[1]) and overlap>=.5*min(upper[2]-upper[0],lower[2]-lower[0])
 
 
-def find_report_barcodes(gray,dpi,cancel=None):
+def find_report_barcodes(gray,dpi,cancel=None,unread=None):
     """Find Receiving Report barcodes by reading only the text next to each barcode.
 
     Returns (reports, others, headings, boxes): reports are (Barcode or None,
@@ -143,6 +143,8 @@ def find_report_barcodes(gray,dpi,cancel=None):
     decoded values; headings are (page box, confidence) of the matched headings;
     boxes are all barcode regions. Barcodes stacked right under a headed one
     belong to the same heading, so a second code there is reported as well.
+    unread: optional list that receives (upright page, box) of clear barcodes
+    without a heading that could not be read.
     """
     reports,others,headings,boxes=[],[],[],[]
     height=gray.shape[0]
@@ -164,6 +166,8 @@ def find_report_barcodes(gray,dpi,cancel=None):
                 reversed_=strip_box[1]>=bars.box[1]
                 blurred=decode_blurred_code39(page,bars.box,reversed_)
                 found=[blurred] if blurred else []
+            if not found and unread is not None:
+                unread.append((page,bars.box))
             read.append([bars.box,found,reversed_,confidence])
             if confidence:
                 headings.append((_rotated_box(strip_box,rotated,height),confidence))
@@ -188,13 +192,35 @@ def find_report_barcodes(gray,dpi,cancel=None):
 SEPARATOR_REASON='Renkli ayraç sayfası: yazı içermiyor. Belgelere eklenmez ve kaydedilmez.'
 
 
+def _separator_value(values,unread,text):
+    """The barcode value that makes this page a separator, or ''.
+
+    Missing a separator joins two documents, so on a page with few barcodes the
+    unreadable ones are also tried with the slower reader for merged bars.
+    """
+    match=next((value for value in values if separator_match(value,text)),'')
+    if match or len(unread)>2:
+        return match
+    for page,box in unread:
+        for reversed_ in (False,True):
+            blurred=decode_blurred_code39(page,box,reversed_)
+            if blurred and separator_match(blurred.value,text):
+                return blurred.value
+    return ''
+
+
 def analyze_page(result,cancel=None, *, stamp_threshold=.85, scan_stamp_threshold=.74,
-                 review_missing_stamp=True, faint_blue_as_blue=False, first_page=None):
+                 review_missing_stamp=True, faint_blue_as_blue=False, first_page=None,
+                 separator_barcode='', split=False):
     """Analyze one page in place and return it.
 
     first_page: whether this is the first page of its PDF for the first-page
     check; by default only page 1 is. Separator sheets in front of it do not
     count, so the caller passes True for the page right after them.
+    separator_barcode: text inside the barcode of separator pages; when given,
+    paper colour no longer makes a separator.
+    split: documents are split at separators, so covers and stamps do not
+    matter; the Receiving Report number is still read to name the document.
     """
     source=local_path(result.source,must_exist=True)
     stat=source.stat()
@@ -205,7 +231,8 @@ def analyze_page(result,cancel=None, *, stamp_threshold=.85, scan_stamp_threshol
         return result
     rgb,scale,scanned=loaded
     dpi=scale*72
-    if is_separator(rgb,dpi):
+    result.split=separator_barcode if split else ''
+    if not separator_barcode and is_separator(rgb,dpi):
         # Coloured sheets put between documents while scanning: no barcode,
         # stamp or first-page rule applies, and they are never saved.
         result.barcode,result.target_found,result.stamp='',False,'none'
@@ -213,8 +240,31 @@ def analyze_page(result,cancel=None, *, stamp_threshold=.85, scan_stamp_threshol
         result.state,result.reason='separator',SEPARATOR_REASON
         return result
     gray=cv2.cvtColor(rgb,cv2.COLOR_RGB2GRAY)
-    reports,others,headings,boxes=find_report_barcodes(gray,dpi,cancel)
+    unread=[] if separator_barcode else None
+    reports,others,headings,boxes=find_report_barcodes(gray,dpi,cancel,unread)
     if cancel is not None and cancel.is_set():
+        return result
+    if separator_barcode:
+        value=_separator_value([b.value for b,_,_ in reports if b is not None]+others,unread,separator_barcode)
+        if value:
+            result.barcode,result.target_found,result.stamp='',False,'none'
+            result.evidence,result.other_barcodes,result.first_page_error=[],[value],False
+            result.state,result.reason='separator',f'Ayraç barkodu okundu: {value}. Belgelere eklenmez ve kaydedilmez.'
+            return result
+    points=lambda box:tuple(float(v)/scale for v in box)
+    heading_evidence=[Evidence('heading',points(box),confidence,'OCR: RECEIVING REPORT NO')
+                      for box,confidence in headings]
+    targets=[(b.value,points(box),min(confidence,b.score),b.kind+' / OCR başlığı')
+             for b,confidence,box in reports if b is not None]
+    unique=list(dict.fromkeys(t[0] for t in targets))
+    result.other_barcodes=list(dict.fromkeys(v for v in others if v not in unique))
+    barcode_evidence=[Evidence('barcode',b,s,k+': '+v) for v,b,s,k in targets]
+    if split:
+        result.target_found,result.barcode,result.stamp=bool(reports),unique[0] if unique else '','none'
+        result.evidence,result.first_page_error=heading_evidence+barcode_evidence,False
+        result.state='attachment'
+        result.reason='Ayraca göre ayırma açık: sayfa, bir sonraki ayraca kadar aynı belgeye eklenir.'+(
+            ' Bu sayfada okunamayan bir barkod var; sayfa ayraçsa Ayraç sayfası olarak işaretleyin.' if unread else '')
         return result
     # The accuracy settings keep their meaning: a lower value accepts weaker rings.
     threshold,default=(scan_stamp_threshold,DEFAULT_THRESHOLDS[1]) if scanned else (stamp_threshold,DEFAULT_THRESHOLDS[0])
@@ -223,22 +273,15 @@ def analyze_page(result,cancel=None, *, stamp_threshold=.85, scan_stamp_threshol
                        sensitivity=sensitivity,cancel=cancel)
     if cancel is not None and cancel.is_set():
         return result
-    points=lambda box:tuple(float(v)/scale for v in box)
     # A stamp's confidence is the highest accuracy setting (0-1) that still
     # keeps it, so the value shown on the preview can be compared directly
     # with the setting used for this kind of page.
     evidence=[Evidence(s.kind,points(s.box),min(.99,s.strength*default),
                        ('Yarım basılmış mühür' if s.partial else 'Yuvarlak mühür')+(' (soluk mavi)' if s.pale_blue else '')) for s in stamps]
-    heading_evidence=[Evidence('heading',points(box),confidence,'OCR: RECEIVING REPORT NO')
-                      for box,confidence in headings]
-    targets=[(b.value,points(box),min(confidence,b.score),b.kind+' / OCR başlığı')
-             for b,confidence,box in reports if b is not None]
     unreadable_heading=any(b is None for b,_,_ in reports)
-    unique=list(dict.fromkeys(t[0] for t in targets))
-    result.other_barcodes=list(dict.fromkeys(v for v in others if v not in unique))
     result.target_found=bool(reports)
     result.barcode=unique[0] if len(unique)==1 else ''
-    result.evidence=evidence+heading_evidence+[Evidence('barcode',b,s,k+': '+v) for v,b,s,k in targets]
+    result.evidence=evidence+heading_evidence+barcode_evidence
     kinds={f.kind for f in evidence}
     result.stamp='mixed' if 'blue' in kinds and ('black' in kinds or 'faint' in kinds) else (
         'black' if 'black' in kinds else 'faint' if 'faint' in kinds else 'blue' if 'blue' in kinds else 'none')

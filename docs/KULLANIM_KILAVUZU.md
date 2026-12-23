@@ -30,7 +30,7 @@ açıklar. Kurulum için [Kurulum ve Dağıtım](KURULUM_VE_DAGITIM.md) belgesin
 | **Kapak devamı** | Kapağın ilk sayfasına sığmayan kısmı: kapağın hemen arkasında aynı Receiving Report barkoduyla ve mavi mühür olmadan gelen sayfa. Kapağın parçası sayılır; yeni belge başlatmaz. |
 | **Devam sayfası** | Bir kapağa bağlanan ve aynı belgeye eklenen sayfa. |
 | **İnceleme** | Otomatik karar verilemeyen, kullanıcı kararı bekleyen sayfa. |
-| **Ayraç sayfası** | Taramada belgelerin arasına konan, yazı içermeyen renkli sayfa (boş veya yalnızca barkodlu). Hiçbir belgeye eklenmez ve kaydedilmez. |
+| **Ayraç sayfası** | Taramada belgelerin arasına konan sayfa: ayarlarda girilen ayraç barkodunu taşıyan her sayfa; barkod girilmemişse yazı içermeyen renkli sayfa. Hiçbir belgeye eklenmez ve kaydedilmez. |
 | **İptal sayfası** | Daha önce kapağı gelmiş bir Receiving Report'un aynı barkod ve mavi mühürle ikinci kez gelen sayfası. Aynı barkoda sahip yalnızca bir kapak olabilir; kaldırılırsa kaydedilmez. |
 | **Çalışma alanı** | O an açık olan PDF'lerin sayfaları ve verilen kararlar. |
 | **Tarama** | Otomatik izlenen bir giriş klasörüne gelen ve kuyruğa alınan PDF. |
@@ -194,7 +194,8 @@ Bekleyen işler varken `.arar/` klasörünü silmeyin.
 | Receiving Report barkodu var, **mühür yok** | İnceleme veya devam sayfası adayı (*Mühür doğruluğu* ayarı) |
 | "RECEIVING REPORT NO" başlığı var, barkod okunamadı | İnceleme |
 | Aynı sayfada birden fazla farklı Receiving Report numarası | İnceleme |
-| Yazı içermeyen **renkli** sayfa (boş veya yalnızca barkodlu) | Ayraç sayfası; kaydedilmez |
+| Barkodunda ayarlardaki **ayraç yazısı** geçen sayfa | Ayraç sayfası; kaydedilmez |
+| Ayraç yazısı girilmemişse: yazı içermeyen **renkli** sayfa (boş veya yalnızca barkodlu) | Ayraç sayfası; kaydedilmez |
 | Kapağın **hemen arkasında** aynı Receiving Report barkodu, **mavi mühür yok** (mühürsüz, siyah veya soluk) | Kapak devamı; kapakla birlikte belgenin başında yer alır |
 | Önceki bir kapakla **aynı** Receiving Report barkodu ve yalnızca mavi mühür | İptal sayfası: sorulur, kaldırılır veya tutulur (*Mühür kararları* ayarı) |
 | Receiving Report barkodu yok | Devam sayfası |
@@ -217,16 +218,23 @@ kapatılmadıkça işlem öncesinde onay sorulur.
 
 ### Ayraç sayfaları
 
-Tarama sırasında belgelerin arasına konan renkli sayfalar **ayraç sayfası** olarak
-algılanır. Sayfanın rengi önemli değildir; kâğıt renkli olmalı ve üzerinde yazı
-bulunmamalıdır. Sayfa boş olabilir veya yalnızca barkod çubukları (ve hemen altındaki
-rakamlar) taşıyabilir.
+Ayraçlar, tarama sırasında belgelerin arasına konan sayfalardır. **Ayarlar → Ayraç**
+bölümündeki **Ayraç barkodu veya barkodun içindeki yazı** alanı nasıl tanınacaklarını belirler:
+
+- **Alan doluysa** yalnızca barkodunun değerinde bu yazı geçen sayfalar ayraçtır. `AYRAC`
+  yazıldığında `AYRAC-001` ve `AYRAC-002` de eşleşir; büyük/küçük harf ve Türkçe harf farkı
+  önemsizdir. Sayfanın rengi, üzerindeki yazılar ve sayfanın yönü önemli değildir. En az 3
+  karakter girilir; birden fazla değer virgülle ayrılır. Belge barkodlarınızda (ör. Receiving
+  Report numaralarında) geçmeyen bir yazı seçin.
+- **Alan boşsa** yazısız renkli sayfalar ayraç sayılır: kâğıt renkli olmalı, sayfa boş olmalı
+  veya yalnızca barkod çubukları (ve hemen altındaki rakamlar) taşımalıdır.
 
 - Ayraç sayfaları hiçbir belgeye eklenmez ve **hiçbir zaman kaydedilmez**. Gruplamada
-  yokmuş gibi atlanırlar; belge sınırı oluşturmazlar.
+  yokmuş gibi atlanırlar; belge sınırı oluşturmazlar. Belgeleri ayraçtan ayırmak için
+  [Ayraca göre ayırma](#ayraca-göre-ayırma) seçeneğini açın.
 - PDF ayraç sayfasıyla başlıyorsa ilk sayfa kontrolü ayraçtan sonraki ilk sayfaya uygulanır.
 - Varsayılan olarak sayfa listesinde gösterilmezler; sağ paneldeki not kaç ayraç sayfasının
-  atlandığını yazar. **Ayarlar → İşlem ayarları → Ayraç sayfaları** seçeneği açılırsa
+  atlandığını yazar. **Ayarlar → Ayraç → Görünürlük** seçeneği açılırsa
   listede **Ayraç** durumuyla görünür ve önizlenebilirler. Bu seçenek yalnızca görünürlüğü
   değiştirir; ayraçlar yine kaydedilmez.
 - Yanlış algılanan bir sayfa, ayar açıkken seçilip **Kapak olarak onayla** veya
@@ -294,8 +302,31 @@ ikinci kuralla `K1+D+D`, `K2+D+D`, `K3+D` belgeleri oluşur.
 
 Ayraç ve iptal sayfaları gruplamada atlanır: `K1, Ayraç, K2, D` sırası `K1, K2, D` gibi işlenir.
 
-Farklı kaynak PDF'ler hiçbir zaman birleştirilmez. Bir kapağa bağlanamayan veya karar
+Kapağa göre ayırmada farklı kaynak PDF'ler birleştirilmez. Bir kapağa bağlanamayan veya karar
 bekleyen sayfa varken kayıt yapılamaz; sayfalar sessizce atılmaz.
+
+### Ayraca göre ayırma
+
+**Ayarlar → Ayraç → PDF'leri kapağa göre değil, ayraç sayfasına göre ayır** seçeneği
+(varsayılan: kapalı) açıkken belgeler kapakta değil ayraçta ayrılır. Ayraç barkodu girilmiş
+olmalıdır.
+
+- Ayraç gelinceye veya PDF'ler bitinceye kadar **tüm sayfalar** tarandıkları sırayla ve
+  değiştirilmeden aynı dosyaya kaydedilir. Kapak, mühür, iptal sayfası, ilk sayfa ve yukarıdaki
+  gruplama kuralları uygulanmaz.
+- Çalışma alanındaki PDF'ler **Kaynak dosyalar** listesindeki sırayla tek bir akış sayılır:
+  arada ayraç yoksa farklı PDF'lerin sayfaları aynı belgede birleşir. Otomatik klasör
+  izlemede her tarama dosyası kendi içinde ayrılır; farklı taramalar birleşmez.
+- Dosya adı belgedeki ilk Receiving Report numarasıdır; numara yoksa sıraya göre
+  `Belge_001`, `Belge_002` verilir. Adı değiştirmek için bir sayfayı istediğiniz numarayla
+  **Kapak olarak onayla** ile işaretleyin.
+- Art arda gelen ayraçlar boş belge oluşturmaz.
+- Ayracın barkodu okunamazsa iki belge birleşir. Kaydetmeden önce sağdaki belge listesinde
+  sayfa sayılarını kontrol edin; kaçan ayracı **Ayraç sayfası olarak işaretle** ile düzeltin.
+- Her tarama analiz edildiği ayarla kaydedilir. Ayarı değiştirdikten sonra açık PDF'lerde
+  analizi yeniden başlatın.
+
+Örnek: `A, B, Ayraç, C` ve `D, Ayraç, E` PDF'leri `A+B`, `C+D` ve `E` belgelerini oluşturur.
 
 ## 7. Taramayı durdurma ve kısmi kayıt
 
@@ -308,6 +339,8 @@ bulununca taramayı durdur** seçeneği (varsayılan: kapalı) açıkken analiz,
 devam sayfasından sonra kapak veya inceleme gerektiren bir sayfa geldiğinde durur ve bir
 bildirim gösterir. Art arda gelen kapaklarda, farklı PDF'lere geçişte ve son sayfada durulmaz.
 
+Ayraca göre ayırmada aynı seçenek, bir belgeyi tamamlayan her ayraçta durur.
+
 Tarama durmuşken **Onayla ve kaydet**, o ana kadar tamamlanan belgeleri kaydeder. Henüz
 devam sayfası alabilecek son kapak (ortak gruplamada art arda gelen son kapaklar) kaydedilmez.
 Kaydedilen sayfalar çalışma alanından çıkarılır ve ikinci kez kaydedilmez. Bu sayede,
@@ -317,7 +350,8 @@ Bu ayar arka planda çalışan otomatik klasör taramalarını etkilemez.
 
 ## 8. Arşiv yapısı
 
-Her kaynak PDF için kayıt zamanına göre ayrı bir işlem klasörü oluşturulur:
+Her kaynak PDF için kayıt zamanına göre ayrı bir işlem klasörü oluşturulur (ayraca göre
+ayırmada çalışma alanının tamamı tek klasöre kaydedilir):
 
 ```text
 Arşiv/
@@ -356,7 +390,6 @@ Tanımayı etkileyen ayarlar değiştirildikten sonra analizi yeniden başlatın
 | Kapak olarak işaretlerken onay sor | Açık | Manuel kapak işaretlemede onay sorusu gösterir |
 | Tarama bittiğinde uyarı göster | Açık | Elle başlatılan analiz tamamlanınca bildirim gösterir |
 | Kapak veya kapak olabilecek sayfa bulununca taramayı durdur | Kapalı | Bkz. [Taramayı durdurma](#7-taramayı-durdurma-ve-kısmi-kayıt) |
-| Ayraç sayfalarını sayfa listesinde ve önizlemede göster | Kapalı | Bkz. [Ayraç sayfaları](#ayraç-sayfaları); ayraçlar her durumda kaydedilmez |
 
 ### Mühür doğruluğu
 
@@ -392,6 +425,14 @@ klasörler de aranır.
 
 Giriş klasörleri, ana arşiv klasörü, izlemenin açılıp kapatılması ve inceleme gerektirmeyen
 taramaların otomatik kaydı. Bkz. [Otomatik klasör izleme](#4-otomatik-klasör-izleme).
+
+### Ayraç
+
+| Ayar | Varsayılan | Açıklama |
+| --- | --- | --- |
+| Ayraç barkodu veya barkodun içindeki yazı | Boş | Barkodunda bu yazı geçen sayfalar ayraçtır; boşsa yazısız renkli sayfalar. Bkz. [Ayraç sayfaları](#ayraç-sayfaları) |
+| PDF'leri kapağa göre değil, ayraç sayfasına göre ayır | Kapalı | Bkz. [Ayraca göre ayırma](#ayraca-göre-ayırma) |
+| Ayraç sayfalarını sayfa listesinde ve önizlemede göster | Kapalı | Ayraçlar her durumda kaydedilmez |
 
 ## 10. Sık karşılaşılan durumlar
 

@@ -2,6 +2,7 @@
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
 import json
+import re
 from .offline import local_path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -13,6 +14,31 @@ DUPLICATE_ACTIONS = ('ask', 'remove', 'keep')
 SKIPPED_STATES = ('separator', 'cancelled')
 # A cover and the further pages of that same cover ('cover_continued').
 COVER_STATES = ('cover', 'cover_continued')
+
+
+_ASCII = str.maketrans('ÇĞİIÖŞÜ', 'CGIIOSU')
+
+
+def _plain(text):
+    """Upper case without Turkish letters or spaces: barcodes hold neither, typed settings may."""
+    return ''.join(text.replace('i', 'I').replace('ı', 'I').upper().translate(_ASCII).split())
+
+
+def separator_texts(value):
+    """The separate texts of the separator barcode setting (comma or semicolon between them)."""
+    return [part.strip() for part in re.split('[,;]', value) if part.strip()]
+
+
+def separator_match(value, setting):
+    """Whether a barcode value contains one of the separator texts in the setting."""
+    return any(_plain(text) in _plain(value) for text in separator_texts(setting))
+
+
+def check_separator(text, split):
+    if any(len(_plain(part)) < 3 for part in separator_texts(text)):
+        raise ValueError('Ayraç barkodu yazısı en az 3 karakter olmalıdır; daha kısa bir yazı başka barkodlarda da geçebilir.')
+    if split and not separator_texts(text):
+        raise ValueError('Ayraca göre ayırmak için ayraç barkodunu veya içindeki yazıyı girin.')
 
 
 @dataclass
@@ -28,6 +54,10 @@ class Settings:
     review_mixed_stamp: bool = True
     review_plain_stamp: bool = True
     show_separators: bool = False
+    # Text inside the barcode of separator pages. When set, only such pages are
+    # separators; otherwise blank coloured sheets are.
+    separator_barcode: str = ''
+    split_by_separator: bool = False  # documents end at separators, not at covers
     duplicate_cover: str = 'ask'
     examples_dir: str = ''
     auto_watch: bool = False
@@ -61,6 +91,11 @@ class Settings:
             settings.review_plain_stamp = bool(settings.review_plain_stamp)
             settings.faint_blue_as_blue = bool(settings.faint_blue_as_blue)
             settings.show_separators = bool(settings.show_separators)
+            settings.split_by_separator = bool(settings.split_by_separator)
+            try:
+                check_separator(settings.separator_barcode, settings.split_by_separator)
+            except (ValueError, TypeError):
+                settings.separator_barcode, settings.split_by_separator = '', False
             settings.auto_watch = bool(settings.auto_watch)
             settings.auto_save_scans = bool(settings.auto_save_scans)
             settings.validate_scan_paths()
@@ -79,6 +114,7 @@ class Settings:
     def save(self):
         if self.duplicate_cover not in DUPLICATE_ACTIONS:
             raise ValueError('Aynı barkodlu ikinci kapak için geçersiz ayar.')
+        check_separator(self.separator_barcode, self.split_by_separator)
         for name in ('stamp_threshold', 'scan_stamp_threshold'):
             value = getattr(self, name)
             if type(value) is not int or not 50 <= value <= 99:
@@ -92,6 +128,11 @@ class Settings:
         temp = folder / 'settings.tmp'
         temp.write_text(json.dumps(asdict(self), ensure_ascii=False, indent=2), encoding='utf-8')
         temp.replace(target)
+
+    @property
+    def split_text(self):
+        """The separator text documents are split at, or '' when covers start documents."""
+        return self.separator_barcode if self.split_by_separator else ''
 
     def validate_scan_paths(self):
         if not isinstance(self.archive_dir,str) or not self.archive_dir.strip():
@@ -139,6 +180,10 @@ class PageResult:
     source_signature: tuple[int,int] | None = None
     first_page_error: bool = False
     duplicate_cover: bool = False  # a second cover of an earlier page's Receiving Report
+    # The separator text when this page was analyzed for splitting at separators.
+    # Kept with the page, so a waiting scan is grouped the way it was analyzed
+    # even if the setting changes before it is saved.
+    split: str = ''
 
     @property
     def number(self):
@@ -153,7 +198,7 @@ class PageResult:
         if (self.source,self.index)!=(result.source,result.index):
             raise ValueError('Analiz sonucu farklı bir sayfaya ait.')
         for name in ('barcode','target_found','stamp','state','reason','evidence',
-                     'other_barcodes','source_signature','first_page_error','duplicate_cover'):
+                     'other_barcodes','source_signature','first_page_error','duplicate_cover','split'):
             setattr(self,name,getattr(result,name))
 
 
@@ -256,6 +301,29 @@ def opens_pdf(pages, i):
     return True
 
 
+def _separator_groups(pages):
+    """Every page between two separators is one document, in scan order and across PDFs.
+
+    A document is named after a page the user marked as cover, else after its
+    first Receiving Report number, else by its place (Belge_001).
+    """
+    runs, unassigned = [[]], []
+    for page in pages:
+        state = page.effective_state
+        if state == 'separator':
+            runs.append([])
+        elif state in ('review', 'pending'):
+            unassigned.append(page)  # it may be a separator that could not be read
+        elif state != 'cancelled':
+            runs[-1].append(page)
+    groups = []
+    for run in filter(None, runs):
+        number = next((p.number for p in run if p.decision == 'cover' and p.number), '') or next(
+            (p.number for p in run if p.number), '')
+        groups.append(DocumentGroup(number or f'Belge_{len(groups)+1:03d}', run))
+    return groups, unassigned
+
+
 def build_groups(pages, grouping='shared'):
     """Never merge sources implicitly and never silently drop a page.
 
@@ -265,7 +333,10 @@ def build_groups(pages, grouping='shared'):
     front of them and count as part of it, also for adjacency.
     Separator sheets and cancelled pages belong to no document and are passed
     over as if they were not there; they are never saved.
+    Pages analyzed for splitting at separators are grouped by those instead.
     """
+    if any(page.split for page in pages):
+        return _separator_groups(pages)
     groups, unassigned = [], []
     source = None
     active = []

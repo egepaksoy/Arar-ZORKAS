@@ -5,7 +5,7 @@
 | | |
 | --- | --- |
 | **Ürün** | Arar |
-| **Sürüm** | 1.0 |
+| **Sürüm** | 1.1 |
 | **Geliştiren** | ZORKAS A.Ş. |
 | **Platform** | Windows 10 / 11 (x64) |
 | **Arayüz dili** | Türkçe |
@@ -40,6 +40,8 @@ farklı kaynak dosyaları kendiliğinden birleştirmez ve mevcut dosyaların üz
 - Taranmış (tek görüntü) ve dijital olarak oluşturulmuş PDF'lerin otomatik ayrımı
 - Belgelerin arasına konan yazısız renkli ayraç sayfalarının (boş veya barkodlu) tanınması;
   ayraçlar hiçbir zaman kaydedilmez, isteğe bağlı olarak önizlemede gösterilir
+- Ayraçların ayarlarda verilen barkod yazısından tanınması ve isteğe bağlı olarak belgelerin
+  kapağa göre değil ayraca göre ayrılması
 - Birden fazla sayfalık kapakların tanınması: kapağın arkasından aynı barkodla ve mühürsüz
   gelen sayfalar kapağın parçası olarak aynı belgenin başında kalır
 - Aynı Receiving Report kapağının ikinci kez gelmesi halinde iptal sayfası uyarısı;

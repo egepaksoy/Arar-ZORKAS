@@ -112,6 +112,11 @@ Kullanıcı ayarındaki eşik (varsayılan 85 / 74) varsayılan değere oranlana
 
 ### 3.4 Ayraç sayfaları
 
+`separator_barcode` ayarı doluysa ayraç yalnızca barkoddan tanınır: sayfadaki herhangi bir
+barkodun değeri ayardaki yazılardan birini içeriyorsa (`models.separator_match`) sayfa ayraçtır.
+En fazla iki okunamayan barkodu olan sayfalarda bunlar bulanık Code 39 okuyucusuyla da denenir.
+Aşağıdaki renk kuralı bu durumda uygulanmaz; yalnızca ayar boşken geçerlidir.
+
 Barkod, OCR ve mühür aşamalarından önce sayfanın bir ayraç olup olmadığına bakılır
 (`separators.is_separator`):
 
@@ -165,6 +170,11 @@ ve sonradan gelen analiz sonuçları bu kararı değiştirmez.
 - `sequential` kuralında her kapak yeni ve tek açık grup olur; `shared` kuralında art arda
   gelen kapaklar aynı devam sayfalarını paylaşır.
 - Atanmamış sayfa varken kayıt yapılamaz.
+
+`split_by_separator` ayarı açıkken `models._separator_groups` kullanılır: iki ayraç arasındaki
+tüm sayfalar, kaynak PDF'den bağımsız olarak, sırasıyla tek grup olur. Analiz sırasında ayraç
+yazısı sayfanın `split` alanına yazılır ve gruplama ayara değil bu alana bakar; böylece kuyrukta
+bekleyen bir tarama, ayar sonradan değişse de analiz edildiği kurallarla gruplanır.
 
 ## 4. Eşzamanlılık modeli
 
@@ -244,6 +254,7 @@ sahiptir; aynı parmak izi ikinci kez kuyruğa alınmaz.
 | --- | --- |
 | `test_core.py` | Ayarlar, gruplama, mühür kuralı, barkod çözme, PDF dışa aktarma, ağ engeli |
 | `test_separators.py` | Ayraç sayfası tespiti, gruplamada atlanması, kayıttan dışlanması, ilk sayfa kontrolü |
+| `test_separator_split.py` | Ayraç barkodu ile tanıma, ayraca göre ayırma, PDF'ler arası birleşme, otomatik kayıt |
 | `test_cover_continuation.py` | Kapak devamı kuralı: koşulları, art arda kapaklar, gruplama, tarama kuyruğunda otomatik kayıt |
 | `test_duplicate_covers.py` | Aynı barkodlu ikinci kapak kuralı: sor/kaldır/tut, gruplama, kayıttan dışlama, tarama kuyruğu |
 | `test_report_ocr.py` | Başlık OCR'ı ve benzer başlıkların reddi |
