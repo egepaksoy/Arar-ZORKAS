@@ -47,7 +47,14 @@ class ScanStore:
             original TEXT NOT NULL, label TEXT NOT NULL, snapshot TEXT NOT NULL,
             status TEXT NOT NULL, pages TEXT NOT NULL DEFAULT '[]',
             error TEXT NOT NULL DEFAULT '', archive TEXT NOT NULL DEFAULT '',
-            created TEXT NOT NULL)''')
+            created TEXT NOT NULL, category TEXT NOT NULL DEFAULT '')''')
+        if 'category' not in {row['name'] for row in connection.execute('PRAGMA table_info(jobs)')}:
+            try:  # Queue created before categories existed.
+                connection.execute("ALTER TABLE jobs ADD COLUMN category TEXT NOT NULL DEFAULT ''")
+            except sqlite3.OperationalError as exc:
+                if 'duplicate column' not in str(exc):  # another thread was faster
+                    connection.close()
+                    raise
         connection.commit()
         return connection
 
@@ -55,7 +62,7 @@ class ScanStore:
         if not self.database.exists():
             return []
         with closing(self.connect()) as db:
-            columns='*' if include_pages else 'id,fingerprint,original,label,snapshot,status,error,archive,created'
+            columns='*' if include_pages else 'id,fingerprint,original,label,snapshot,status,error,archive,created,category'
             condition=" WHERE status NOT IN ('done','dismissed')" if pending_only else ''
             return [dict(row) for row in db.execute('SELECT '+columns+' FROM jobs'+condition+' ORDER BY created,id')]
 
@@ -83,7 +90,7 @@ class ScanStore:
                 db.execute('UPDATE jobs SET label=? WHERE id=?',(label,job['id']))
 
     def update(self,job_id,**fields):
-        if not fields or not set(fields)<= {'status','pages','error','archive'}:
+        if not fields or not set(fields)<= {'status','pages','error','archive','category'}:
             raise ValueError('Geçersiz işlem güncellemesi.')
         with closing(self.connect()) as db,db:
             db.execute('UPDATE jobs SET '+','.join(name+'=?' for name in fields)+' WHERE id=?',
@@ -109,7 +116,7 @@ class ScanStore:
                     self.cleanup_snapshot(job)
         return removed
 
-    def enqueue(self,source,label,signature):
+    def enqueue(self,source,label,signature,category=''):
         source=local_path(source,must_exist=True)
         fingerprint=hashlib.sha256((str(source)+'|'+str(signature)).encode('utf-8')).hexdigest()
         with closing(self.connect()) as db:
@@ -134,10 +141,10 @@ class ScanStore:
             if not pages:
                 raise ValueError('PDF içinde sayfa yok.')
             with closing(self.connect()) as db,db:
-                db.execute('INSERT INTO jobs(id,fingerprint,original,label,snapshot,status,pages,created) '
-                           'VALUES(?,?,?,?,?,?,?,?)',
+                db.execute('INSERT INTO jobs(id,fingerprint,original,label,snapshot,status,pages,created,category) '
+                           'VALUES(?,?,?,?,?,?,?,?,?)',
                            (job_id,fingerprint,str(source),label,str(target),'queued',encode_pages(pages),
-                            datetime.now().astimezone().isoformat()))
+                            datetime.now().astimezone().isoformat(),category))
             return job_id
         except Exception:
             target.unlink(missing_ok=True)
@@ -217,7 +224,7 @@ class FolderWatcher:
                             continue
                         if now-previous[1]<self.stable_seconds or not stat.st_size:
                             continue
-                        job_id=self.store.enqueue(source,label,signature)
+                        job_id=self.store.enqueue(source,label,signature,settings.input_categories.get(value,''))
                         if job_id:
                             found.append(job_id)
                             known.add(fingerprint)
@@ -320,9 +327,9 @@ class ScanWorker:
         folder=None
         try:
             settings.validate_scan_paths()
-            folder=reserve_archive(settings.archive_dir,job['label'])
+            folder=reserve_archive(settings.archive_dir,job['label'],category=job['category'])
             self.store.update(job['id'],archive=str(folder))
-            write_archive(groups,folder,job['id'],job['original'],automatic=True)
+            write_archive(groups,folder,job['id'],job['original'],automatic=True,category=job['category'])
             self.store.finish(job)
             self.events.put(('scan_saved',job['id'],str(folder),len(groups)))
         except Exception as exc:
@@ -333,9 +340,11 @@ class ScanWorker:
             self.events.put(('scan_ready',job['id']))
 
 
-def reserve_archive(root,label,now=None):
+def reserve_archive(root,label,now=None,*,category=''):
     now=now or datetime.now().astimezone()
     date=local_path(root)/now.strftime('%Y-%m-%d')
+    if category:
+        date=date/safe_filename(category)
     date.mkdir(parents=True,exist_ok=True)
     for index in range(1,1_000_000):
         folder=date/(now.strftime('%H-%M-%S')+'_'+safe_filename(label)+f'_{index:03d}')
@@ -347,14 +356,14 @@ def reserve_archive(root,label,now=None):
     raise ValueError('Arşiv işlem klasörü oluşturulamadı.')
 
 
-def write_archive(groups,folder,job_id,original='',*,automatic=False):
+def write_archive(groups,folder,job_id,original='',*,automatic=False,category=''):
     folder=local_path(folder,must_exist=True)
     created=[]
     marker=folder/'Arar_onay.json'
     temporary=folder/'Arar_onay.tmp'
     try:
-        created=export_groups(groups,folder)
-        temporary.write_text(json.dumps({'islem':job_id,'kaynak':original,
+        created=export_groups(groups,folder,category)
+        temporary.write_text(json.dumps({'islem':job_id,'kaynak':original,'kategori':category,
             'kayit_turu':'otomatik' if automatic else 'kullanıcı onayı',
             'onay_zamani':datetime.now().astimezone().isoformat(),
             'dosyalar':[{'ad':path.name,'boyut':path.stat().st_size} for path in created]},
@@ -425,12 +434,12 @@ def archive_approved(store,job,groups,archive_root):
     Mirrors the single-scan approval: a finished on-disk commit is never
     treated as pending again, and a failed write returns the scan to review.
     """
-    folder=reserve_archive(archive_root,job['label'])
+    folder=reserve_archive(archive_root,job['label'],category=job['category'])
     if not store.transition(job['id'],('review',),'exporting',archive=str(folder)):
         folder.rmdir()
         raise ValueError('Tarama artık onay bekleyen durumda değil.')
     try:
-        paths=write_archive(groups,folder,job['id'],job['original'])
+        paths=write_archive(groups,folder,job['id'],job['original'],category=job['category'])
         store.finish(job)
         return paths
     except Exception as exc:

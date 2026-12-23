@@ -229,6 +229,10 @@ sahiptir; aynı parmak izi ikinci kez kuyruğa alınmaz.
   doğrulanır ve ardından rezerve edilen dosyanın yerine taşınır.
 - **Geri alma:** Bir kayıt grubunda hata olursa yalnızca o grubun oluşturduğu dosyalar
   silinir; önceden var olan dosyalara dokunulmaz.
+- **Kategori:** Manuel çalışma alanında `app.manual_category`, kuyruktaki işlerde `jobs.category`
+  sütunudur (eski kuyruklara açılışta eklenir; değer `Settings.input_categories` içinden alınır).
+  `reserve_archive` kategori klasörünü, `exporter.document_name` dosya adını, `write_archive` ve
+  `export_groups` JSON alanlarını yazar. Adlar `models.check_categories` ile denetlenir.
 - **Onay kaydı:** `Arar_onay.json` kaydın son adımıdır ve tamamlanmış bir kaydın kesinti
   sonrasında ikinci kez onaya düşmesini engeller.
 - **Şifreli PDF:** Şifreli kaynaklar dışa aktarılmaz.
@@ -256,6 +260,7 @@ sahiptir; aynı parmak izi ikinci kez kuyruğa alınmaz.
 | --- | --- |
 | `test_core.py` | Ayarlar, gruplama, mühür kuralı, barkod çözme, PDF dışa aktarma, ağ engeli |
 | `test_separators.py` | Ayraç sayfası tespiti, gruplamada atlanması, kayıttan dışlanması, ilk sayfa kontrolü |
+| `test_categories.py` | Kategori adları ve ayarları, giriş klasöründen kategori, klasör/dosya adı/JSON kaydı, eski kuyruğun yükseltilmesi |
 | `test_separator_split.py` | Ayraç barkodu ile tanıma, ayraca göre ayırma, PDF'ler arası birleşme, otomatik kayıt |
 | `test_cover_continuation.py` | Kapak devamı kuralı: koşulları, art arda kapaklar, gruplama, tarama kuyruğunda otomatik kayıt |
 | `test_duplicate_covers.py` | Aynı barkodlu ikinci kapak kuralı: sor/kaldır/tut, gruplama, kayıttan dışlama, tarama kuyruğu |

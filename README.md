@@ -5,7 +5,7 @@
 | | |
 | --- | --- |
 | **Ürün** | Arar |
-| **Sürüm** | 1.2 |
+| **Sürüm** | 1.3 |
 | **Geliştiren** | ZORKAS A.Ş. |
 | **Platform** | Windows 10 / 11 (x64) |
 | **Arayüz dili** | Türkçe |
@@ -18,7 +18,7 @@
 Arar, toplu taranmış PDF dosyalarını içerdikleri belgelere göre otomatik olarak ayırır.
 Bir tarama dosyasında art arda gelen birden fazla belge bulunduğunda uygulama her sayfayı
 inceler, belgenin başlangıç (kapak) sayfalarını bulur, devam sayfalarını ilgili kapağa
-bağlar ve her belgeyi **Receiving Report numarası** adıyla ayrı bir PDF olarak arşivler.
+bağlar ve her belgeyi **Receiving Report numarası ve kategori** adıyla ayrı bir PDF olarak arşivler.
 
 Kapak kararı iki bulguya dayanır:
 
@@ -49,6 +49,7 @@ farklı kaynak dosyaları kendiliğinden birleştirmez ve mevcut dosyaların üz
 
 **İş akışı**
 - Elle PDF ekleme veya bir ya da daha fazla giriş klasörünün otomatik izlenmesi
+- Taramadan önce kategori seçimi; kategoriler ayarlardan düzenlenir ve giriş klasörlerine atanabilir
 - Arka planda sıralı analiz; analiz sürerken tamamlanan sayfaları inceleyip karar verme
 - Sayfa önizlemesi, yakınlaştırma ve tespit edilen barkod/mühür kutularının gösterimi
 - İki gruplama kuralı: her kapakta yeni belge veya art arda kapaklara ortak devam sayfaları
@@ -56,8 +57,8 @@ farklı kaynak dosyaları kendiliğinden birleştirmez ve mevcut dosyaların üz
 - Çoklu tarama seçimiyle toplu onay ve arşivleme
 
 **Kayıt ve izlenebilirlik**
-- Her belge için barkod numarasıyla adlandırılmış, kayıpsız PDF çıktısı
-- Tarih/saat bazlı arşiv klasörleri, JSON işlem raporu ve onay kaydı
+- Her belge için barkod numarası ve kategoriyle adlandırılmış, kayıpsız PDF çıktısı
+- Tarih, kategori ve saat bazlı arşiv klasörleri, JSON işlem raporu ve onay kaydı
 - Yeniden başlatmaya dayanıklı yerel tarama kuyruğu (SQLite)
 - Analizden sonra değişen kaynak dosyaların kaydının engellenmesi
 

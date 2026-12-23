@@ -3,6 +3,7 @@ from dataclasses import dataclass, field, asdict
 from pathlib import Path
 import json
 import re
+from .exporter import safe_filename
 from .offline import local_path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -41,6 +42,22 @@ def check_separator(text, split):
         raise ValueError('Ayraca göre ayırmak için ayraç barkodunu veya içindeki yazıyı girin.')
 
 
+def check_categories(names):
+    """Category names become folder names and part of file names, so they must be usable as such."""
+    if not isinstance(names, list) or any(not isinstance(name, str) for name in names) or not names:
+        raise ValueError('En az bir kategori olmalıdır.')
+    for name in names:
+        if not name.strip():
+            raise ValueError('Kategori adı boş olamaz.')
+        if len(name) > 40:
+            raise ValueError('Kategori adı en fazla 40 karakter olabilir: '+name)
+        if safe_filename(name) != name:
+            raise ValueError('Kategori adı klasör ve dosya adında kullanılır; < > : " / \\ | ? * karakterlerini '
+                             'içeremez, nokta veya boşlukla başlayıp bitemez: '+name)
+    if len({name.casefold() for name in names}) != len(names):
+        raise ValueError('Aynı kategori adı birden fazla kez kullanılamaz.')
+
+
 @dataclass
 class Settings:
     grouping: str = 'shared'
@@ -64,6 +81,9 @@ class Settings:
     auto_save_scans: bool = False
     input_dirs: list[str] = field(default_factory=list)
     archive_dir: str = str(ROOT / 'Arşiv')
+    categories: list[str] = field(default_factory=lambda: ['Kategori 1', 'Kategori 2', 'Kategori 3'])
+    # Input folder (as written in input_dirs) -> category of the scans taken from it.
+    input_categories: dict[str, str] = field(default_factory=dict)
 
     @classmethod
     def load(cls):
@@ -100,6 +120,14 @@ class Settings:
             settings.auto_save_scans = bool(settings.auto_save_scans)
             settings.validate_scan_paths()
             try:
+                check_categories(settings.categories)
+            except ValueError:
+                settings.categories = cls().categories
+            if not isinstance(settings.input_categories, dict):
+                settings.input_categories = {}
+            settings.input_categories = {folder: name for folder, name in settings.input_categories.items()
+                                         if folder in settings.input_dirs and name in settings.categories}
+            try:
                 settings.examples_dir = str(local_path(settings.examples_dir)) if settings.examples_dir else ''
             except (OSError, ValueError, TypeError):
                 settings.examples_dir = ''
@@ -115,6 +143,7 @@ class Settings:
         if self.duplicate_cover not in DUPLICATE_ACTIONS:
             raise ValueError('Aynı barkodlu ikinci kapak için geçersiz ayar.')
         check_separator(self.separator_barcode, self.split_by_separator)
+        check_categories(self.categories)
         for name in ('stamp_threshold', 'scan_stamp_threshold'):
             value = getattr(self, name)
             if type(value) is not int or not 50 <= value <= 99:

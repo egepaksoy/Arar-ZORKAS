@@ -50,6 +50,8 @@ class DesktopTests(unittest.TestCase):
             self.app=ArarApp(self.root)
         self.app.pages=[PageResult(str(self.source),i) for i in range(2)]
         self.app.sources=[str(self.source)]
+        self.app.manual_category='Kategori 1'
+        self.app._show_category()
         self.app._refresh()
         self.root.update()
         self.gate=threading.Event()
@@ -936,7 +938,7 @@ class DesktopTests(unittest.TestCase):
             self.app.export_btn.invoke()
             self.pump_until(lambda:not self.app.busy)
         saved=list((Path(self.temp.name)/'archive').rglob('*.pdf'))
-        self.assertEqual([path.name for path in saved],['R0.pdf'])
+        self.assertEqual([path.name for path in saved],['R0_Kategori 1.pdf'])
         self.assertEqual(self.app.pages,remaining)
         self.assertEqual(self.app.page_tree.get_children(),tuple(str(i) for i in range(len(remaining))))
         self.assertEqual(str(self.app.continue_btn.cget('state')),'normal')
@@ -1002,7 +1004,7 @@ class DesktopTests(unittest.TestCase):
             self.app.export()
             self.pump_until(lambda:not self.app.busy)
         saved=list(archive.rglob('*.pdf'))
-        self.assertEqual([path.name for path in saved],['Belge_001.pdf'])
+        self.assertEqual([path.name for path in saved],['Belge_001_Kategori 1.pdf'])
         from pypdf import PdfReader
         self.assertEqual(len(PdfReader(saved[0]).pages),3)
 
@@ -1036,6 +1038,120 @@ class DesktopTests(unittest.TestCase):
         with patch('arar.app.ICONS',Path(self.temp.name)):
             self.app._load_icons()
         self.assertIsNone(self.app.logo)
+
+    def choose_category(self,index):
+        self.app.category_box.current(index)
+        self.app.category_box.event_generate('<<ComboboxSelected>>')
+        self.root.update()
+
+    def test_manual_analysis_and_saving_need_a_category(self):
+        self.app.manual_category=''
+        self.app._show_category()
+        self.assertEqual(self.app.category_var.get(),'Kategori seçin…')
+        with patch('arar.app.messagebox.showwarning') as warning,patch('arar.app.analyze_page') as analyze:
+            self.app.analyze()
+            self.app.pages[0].state='attachment'
+            self.app.continue_analysis()
+            self.app.export()
+            self.assertEqual(warning.call_count,3)
+            analyze.assert_not_called()
+        self.assertFalse(self.app.busy)
+        self.assertIn('Kategori',self.app._export_problem())
+        self.choose_category(1)
+        self.assertEqual(self.app.manual_category,'Kategori 2')
+        with patch('arar.app.analyze_page',side_effect=self.split_analysis):
+            self.app.analyze()
+            self.assertEqual(str(self.app.category_box.cget('state')),'disabled')
+            self.pump_until(lambda:not self.app.busy)
+        self.assertEqual([page.state for page in self.app.pages],['attachment','separator'])
+        self.assertEqual(str(self.app.category_box.cget('state')),'readonly')
+
+    def test_category_is_saved_in_folder_file_name_and_records(self):
+        import json
+        self.app.pages[0].state,self.app.pages[0].barcode='cover','A'
+        self.app.pages[1].state='attachment'
+        self.choose_category(2)
+        self.assertEqual(self.app.group_tree.item('0','values')[0],'A_Kategori 3.pdf')
+        archive=Path(self.temp.name)/'archive'
+        self.app.settings.archive_dir=str(archive)
+        with patch('arar.app.messagebox.showinfo'):
+            self.app.export()
+            self.pump_until(lambda:not self.app.busy)
+        saved,=archive.rglob('*.pdf')
+        self.assertEqual((saved.name,saved.parent.parent.name),('A_Kategori 3.pdf','Kategori 3'))
+        report=json.loads((saved.parent/'Arar_islem_raporu.json').read_text(encoding='utf-8'))
+        marker=json.loads((saved.parent/'Arar_onay.json').read_text(encoding='utf-8'))
+        self.assertEqual((report['belgeler'][0]['kategori'],marker['kategori']),('Kategori 3','Kategori 3'))
+        self.app.clear_files()
+        self.assertEqual(self.app.category_var.get(),'Kategori 3')      # kept until changed
+
+    def test_open_scan_shows_and_changes_its_own_category(self):
+        self.app.clear_files()
+        stat=self.source.stat()
+        store=self.app.scan_store
+        job_id=store.enqueue(self.source,'Tarama_1',(stat.st_size,stat.st_mtime_ns),'Kategori 2')
+        store.update(job_id,status='review')
+        self.app._refresh_scan_queue()
+        self.app.scan_tree.selection_set(job_id)
+        self.app.open_scan()
+        self.assertEqual(self.app.category_var.get(),'Kategori 2')
+        self.choose_category(3)
+        self.assertEqual(store.get(job_id)['category'],'Kategori 3')
+        self.choose_category(0)
+        self.assertEqual((store.get(job_id)['category'],self.app.category_var.get()),('','Kategorisiz'))
+        self.app.clear_files()
+        self.assertEqual((self.app.category_var.get(),self.app.manual_category),('Kategori 1','Kategori 1'))
+
+    def test_categories_are_edited_and_given_to_input_folders_in_settings(self):
+        folder=Path(self.temp.name)/'input'
+        folder.mkdir()
+        with patch('arar.models.ROOT',Path(self.temp.name)):
+            self.app.settings.input_dirs=[str(folder)]
+            self.app.show_settings()
+            self.root.update()
+            dialog=next(widget for widget in self.root.winfo_children() if isinstance(widget,tk.Toplevel))
+            tabs=next(widget for widget in dialog.winfo_children() if widget.winfo_class()=='TNotebook')
+            scanning,tab=(dialog.nametowidget(tabs.tabs()[index]) for index in (4,6))
+            def find(parent,kind,text=None):
+                return next(widget for widget in self.descendants(parent) if widget.winfo_class()==kind
+                            and (text is None or widget.cget('text')==text))
+            for index,frame in ((4,scanning),(6,tab)):
+                tabs.select(index)
+                self.root.update()
+                for widget in frame.winfo_children():
+                    self.assertLessEqual(widget.winfo_y()+widget.winfo_reqheight(),frame.winfo_height())
+            self.assertLessEqual(tabs.bbox(6)[0]+tabs.bbox(6)[2] if tabs.bbox(6) else 0,tabs.winfo_width())
+            tree,box=find(scanning,'Treeview'),find(scanning,'TCombobox')
+            tree.selection_set('0')
+            box.configure(values=['Kategorisiz','Kategori 1','Kategori 2','Kategori 3'])
+            box.current(1)
+            box.event_generate('<<ComboboxSelected>>')
+            self.root.update()
+            self.assertEqual(tree.item('0','values')[2],'Kategori 1')
+            entry,names=find(tab,'TEntry'),find(tab,'Listbox')
+            def type_name(text):
+                entry.delete(0,'end')
+                entry.insert(0,text)
+            with patch('arar.app.messagebox.showerror') as error:
+                for wrong in ('','A/B','kategori 2'):
+                    type_name(wrong)
+                    find(tab,'TButton','Ekle').invoke()
+                self.assertEqual(error.call_count,3)
+            type_name('İrsaliye')
+            find(tab,'TButton','Ekle').invoke()
+            names.selection_clear(0,'end')
+            names.selection_set(0)
+            type_name('Fatura')
+            find(tab,'TButton','Adını değiştir').invoke()
+            names.selection_clear(0,'end')
+            names.selection_set(1)
+            find(tab,'TButton','Seçileni kaldır').invoke()
+            find(dialog,'TButton','Ayarları kaydet').invoke()
+            self.root.update()
+            loaded=Settings.load()
+        self.assertEqual(loaded.categories,['Fatura','Kategori 3','İrsaliye'])
+        self.assertEqual(loaded.input_categories,{str(folder):'Fatura'})
+        self.assertEqual((self.app.manual_category,self.app.category_var.get()),('Fatura','Fatura'))
 
     def test_pause_setting_is_saved(self):
         with patch('arar.models.ROOT',Path(self.temp.name)):
@@ -1335,7 +1451,7 @@ class DesktopTests(unittest.TestCase):
             self.pump_until(lambda:not self.app.busy)
         from pypdf import PdfReader
         saved=list(archive.rglob('*.pdf'))
-        self.assertEqual([path.name for path in saved],['A.pdf'])
+        self.assertEqual([path.name for path in saved],['A_Kategori 1.pdf'])
         self.assertEqual(len(PdfReader(saved[0]).pages),2)
 
     def test_marking_a_page_as_separator_hides_it_and_keeps_it_out_of_documents(self):
@@ -1419,7 +1535,7 @@ class DesktopTests(unittest.TestCase):
             self.pump_until(lambda:not self.app.busy)
         from pypdf import PdfReader
         saved=list(archive.rglob('*.pdf'))
-        self.assertEqual([path.name for path in saved],['RR-1.pdf'])
+        self.assertEqual([path.name for path in saved],['RR-1_Kategori 1.pdf'])
         self.assertEqual(len(PdfReader(saved[0]).pages),3)
 
     def test_deciding_later_goes_on_with_analysis_and_blocks_saving(self):
@@ -1601,7 +1717,7 @@ class DesktopTests(unittest.TestCase):
             self.pump_until(lambda:not self.app.busy)
         from pypdf import PdfReader
         saved={path.name:len(PdfReader(path).pages) for path in archive.rglob('*.pdf')}
-        self.assertEqual(saved,{'A.pdf':3,'B.pdf':3})
+        self.assertEqual(saved,{'A_Kategori 1.pdf':3,'B_Kategori 1.pdf':3})
 
     def test_saving_during_a_stop_keeps_a_cover_and_its_further_page_together(self):
         self.app.settings.pause_on_cover_or_review=True

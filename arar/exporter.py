@@ -18,6 +18,11 @@ def safe_filename(number):
     return name
 
 
+def document_name(number,category=''):
+    """File name of a saved document, without its extension."""
+    return safe_filename(number)+('_'+safe_filename(category) if category else '')
+
+
 def _claim(folder,stem,suffix):
     index=1
     while True:
@@ -31,7 +36,7 @@ def _claim(folder,stem,suffix):
             index+=1
 
 
-def export_groups(groups,output_dir):
+def export_groups(groups,output_dir,category=''):
     if not groups:
         raise ValueError('Kaydedilecek belge yok.')
     folder=local_path(output_dir)
@@ -61,7 +66,7 @@ def export_groups(groups,output_dir):
                     if reader.is_encrypted:
                         raise ValueError('Şifreli PDF dışa aktarılamaz.')
                     writer.add_page(reader.pages[page.index])
-                target=_claim(folder,safe_filename(group.number),'.pdf')
+                target=_claim(folder,document_name(group.number,category),'.pdf')
                 created.append(target)
                 temp=folder/('.arar-'+uuid.uuid4().hex+'.tmp')
                 temporary.append(temp)
@@ -72,7 +77,7 @@ def export_groups(groups,output_dir):
                     if len(PdfReader(handle).pages)!=len(group.pages):
                         raise ValueError('Oluşturulan PDF sayfa sayısı doğrulanamadı.')
                 temp.replace(target)
-                manifest.append({'dosya':target.name,'barkod':group.number,
+                manifest.append({'dosya':target.name,'barkod':group.number,'kategori':category,
                                  'sayfalar':[{'kaynak':p.source,'sayfa':p.index+1,
                                               'karar':p.effective_state,'manuel':bool(p.decision),
                                               'muhur':p.stamp} for p in group.pages]})

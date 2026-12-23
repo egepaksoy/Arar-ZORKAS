@@ -33,6 +33,7 @@ açıklar. Kurulum için [Kurulum ve Dağıtım](KURULUM_VE_DAGITIM.md) belgesin
 | **Ayraç sayfası** | Taramada belgelerin arasına konan sayfa: ayarlarda girilen ayraç barkodunu taşıyan her sayfa; barkod girilmemişse yazı içermeyen renkli sayfa. Hiçbir belgeye eklenmez ve kaydedilmez. |
 | **İptal sayfası** | Daha önce kapağı gelmiş bir Receiving Report'un aynı barkod ve mavi mühürle ikinci kez gelen sayfası. Aynı barkoda sahip yalnızca bir kapak olabilir; kaldırılırsa kaydedilmez. |
 | **Çalışma alanı** | O an açık olan PDF'lerin sayfaları ve verilen kararlar. |
+| **Kategori** | Taramanın türü. Elle eklenen PDF'lerde taramadan önce seçilir, otomatik taramalarda giriş klasöründen gelir; belgeyle birlikte kaydedilir. |
 | **Tarama** | Otomatik izlenen bir giriş klasörüne gelen ve kuyruğa alınan PDF. |
 | **Ana arşiv** | Onaylanan belgelerin kaydedildiği klasör (yerel disk veya ağ paylaşımı). |
 
@@ -44,6 +45,8 @@ açıklar. Kurulum için [Kurulum ve Dağıtım](KURULUM_VE_DAGITIM.md) belgesin
 - **Alt çubuk:** İşlem durumu, ilerleme ve uygulamanın sürümü.
 - **OTOMATİK TARAMALAR:** İzlenen klasörlerden alınan taramaların listesi. Başlığa
   tıklanarak bölüm daraltılabilir; daraltıldığında başlıkta bir özet kalır.
+- **Kategori:** Otomatik taramalar bölümünün altındaki liste. Elle eklenen PDF'lerin kategorisi
+  buradan seçilir (bkz. [Kategoriler](#kategoriler)).
 - **Kaynak dosyalar:** Çalışma alanındaki PDF'ler.
 - **Sayfalar:** Her sayfanın ID'si, sayfa numarası, durumu ve barkodu. İşlenen sayfalar
   yeşil tik, kullanıcı kararı gerekenler kırmızı işaretle gösterilir. Ayraç sayfaları
@@ -71,16 +74,29 @@ eşik seçerek ayarı kalibre edebilirsiniz (bkz. [Mühür doğruluğu](#mühür
 
 1. **+ PDF ekle** ile bu bilgisayardan veya ağdaki paylaşılan bir klasörden bir ya da daha
    fazla PDF seçin.
-2. **Analizi başlat** düğmesine basın. Analiz arka planda sayfa sayfa ilerler.
-3. Tamamlanan sayfaları analiz sürerken seçip inceleyebilirsiniz. Henüz işlenmemiş
+2. **Kategori** listesinden bir kategori seçin. Kategori seçilmeden analiz başlamaz.
+3. **Analizi başlat** düğmesine basın. Analiz arka planda sayfa sayfa ilerler.
+4. Tamamlanan sayfaları analiz sürerken seçip inceleyebilirsiniz. Henüz işlenmemiş
    sayfalarda karar düğmeleri kapalıdır.
-4. Gerekirse barkod numarasını düzeltip **Kapak olarak onayla** veya
+5. Gerekirse barkod numarasını düzeltip **Kapak olarak onayla** veya
    **Devam sayfası olarak işaretle** seçeneğini kullanın. Algılanmamış bir ayraç sayfası
    için **Ayraç sayfası olarak işaretle** kullanılır. **Otomatik karara dön** manuel
    kararı geri alır.
-5. Tüm sayfalar bir belgeye bağlandığında **Onayla ve kaydet** düğmesine basın.
+6. Tüm sayfalar bir belgeye bağlandığında **Onayla ve kaydet** düğmesine basın.
 
 Elle eklenen kaynaklar arşive `Manuel` etiketiyle kaydedilir.
+
+### Kategoriler
+
+- Seçilen kategori, siz değiştirene veya uygulama kapanana kadar sonraki taramalarda da kullanılır.
+  Yeni bir belge türüne geçerken listeyi kontrol edin.
+- Belgeler, **kaydetme anında** listede görünen kategoriyle kaydedilir; yanlış seçilmişse
+  kaydetmeden önce düzeltebilirsiniz. Analizi yeniden başlatmak gerekmez.
+- Otomatik taramalar kategorisini giriş klasöründen alır. İncelemek için açılan bir taramada liste
+  o taramanın kategorisini gösterir ve yalnızca onu değiştirir. Klasöre kategori atanmamışsa
+  tarama **Kategorisiz** kaydedilebilir.
+- Kategorinin yazıldığı yerler: [Arşiv yapısı](#8-arşiv-yapısı). Listeyi düzenleme:
+  [Kategoriler ayarı](#kategoriler-ayarı).
 
 **Diğer işlemler**
 
@@ -118,6 +134,10 @@ Kurallar:
 - Giriş klasörleri sırasına göre **Tarama_1**, **Tarama_2**, … etiketiyle izlenir ve
   arşivlenir. Bir klasör kaldırıldığında sonraki taramalar yeni sırayı kullanır; önceden
   alınan taramaların etiketi değişmez.
+
+- Bir klasöre kategori vermek için klasörü listeden seçip **Kategori ata…** listesini kullanın.
+  Kategori, tarama kuyruğa alınırken belirlenir; sonradan yapılan atama önceden alınan
+  taramaları değiştirmez.
 
 ### Tarayıcı yapılandırması
 
@@ -353,16 +373,18 @@ Bu ayar arka planda çalışan otomatik klasör taramalarını etkilemez.
 ## 8. Arşiv yapısı
 
 Her kaynak PDF için kayıt zamanına göre ayrı bir işlem klasörü oluşturulur (ayraca göre
-ayırmada çalışma alanının tamamı tek klasöre kaydedilir):
+ayırmada çalışma alanının tamamı tek klasöre kaydedilir). İşlem klasörü, günün klasörü içindeki
+kategori klasöründe yer alır:
 
 ```text
 Arşiv/
 └── 2026-10-21/
-    ├── 14-32-08_Tarama_1_001/
-    │   ├── THAEK12026124.pdf
-    │   ├── Arar_islem_raporu.json
-    │   └── Arar_onay.json
-    └── 14-32-08_Tarama_2_001/
+    ├── Fatura/
+    │   └── 14-32-08_Manuel_001/
+    │       ├── THAEK12026124_Fatura.pdf
+    │       ├── Arar_islem_raporu.json
+    │       └── Arar_onay.json
+    └── 14-32-08_Tarama_2_001/          (kategorisiz tarama)
         ├── THAEK12026130.pdf
         ├── Arar_islem_raporu.json
         └── Arar_onay.json
@@ -370,9 +392,9 @@ Arşiv/
 
 | Dosya | İçerik |
 | --- | --- |
-| `<numara>.pdf` | Belgenin orijinal sayfaları (kayıpsız kopya). Aynı adlı dosya varsa `_02`, `_03` eklenir. |
-| `Arar_islem_raporu.json` | Belgeler, her sayfanın kaynağı, sayfa numarası, kararı, manuel olup olmadığı ve mühür türü. |
-| `Arar_onay.json` | Kaynak PDF, kaydedilen dosyalar ve kaydın otomatik mi kullanıcı onayıyla mı yapıldığı. |
+| `<numara>_<kategori>.pdf` | Belgenin orijinal sayfaları (kayıpsız kopya). Kategorisiz taramalarda ad yalnızca numaradır. Aynı adlı dosya varsa `_02`, `_03` eklenir. |
+| `Arar_islem_raporu.json` | Belgeler ve kategorileri, her sayfanın kaynağı, sayfa numarası, kararı, manuel olup olmadığı ve mühür türü. |
+| `Arar_onay.json` | Kaynak PDF, kategori, kaydedilen dosyalar ve kaydın otomatik mi kullanıcı onayıyla mı yapıldığı. |
 
 Aynı saniyede aynı etiketle yapılan kayıtlar `_002`, `_003` ile devam eder. Mevcut dosyaların
 üzerine hiçbir zaman yazılmaz. Kaynak PDF analizden sonra değiştirilmişse kayıt engellenir.
@@ -428,6 +450,16 @@ klasörler de aranır.
 Giriş klasörleri, ana arşiv klasörü, izlemenin açılıp kapatılması ve inceleme gerektirmeyen
 taramaların otomatik kaydı. Bkz. [Otomatik klasör izleme](#4-otomatik-klasör-izleme).
 
+### Kategoriler ayarı
+
+**Ayarlar → Kategoriler** bölümünde kategoriler eklenir, adları değiştirilir veya kaldırılır.
+Başlangıçta `Kategori 1`, `Kategori 2` ve `Kategori 3` bulunur.
+
+- Ad klasör ve dosya adında kullanıldığı için `< > : " / \ | ? *` içeremez, en fazla 40
+  karakterdir ve listede tek olmalıdır. En az bir kategori kalmalıdır.
+- Ad değiştirildiğinde giriş klasörlerine yapılan atamalar yeni adı izler; kaldırılan
+  kategorinin ataması silinir. Kuyrukta bekleyen taramalar ve arşivdeki belgeler değişmez.
+
 ### Ayraç
 
 | Ayar | Varsayılan | Açıklama |
@@ -444,6 +476,7 @@ taramaların otomatik kaydı. Bkz. [Otomatik klasör izleme](#4-otomatik-klasör
 | Tarama "daha önce alınmış" | Aynı yol/boyut/zamana sahip dosya tekrar alınmaz. Listede bekleyen taramayı açın; tarayıcıda benzersiz dosya adı kullanın. |
 | Kayıt klasörü bulunamıyor | **Ayarlar → Otomatik tarama** bölümünden erişilebilir bir ana arşiv klasörü seçin. |
 | Ağ klasörüne erişilemiyor | Paylaşımı barındıran bilgisayarın açık ve ağa bağlı olduğunu, paylaşım izinlerini ve Dosya Gezgini'nden aynı yola erişilebildiğini kontrol edin. İzleme satırı hatayı gösterir; bağlantı geri gelince izleme kendiliğinden devam eder. |
+| Analiz başlamıyor, kategori uyarısı çıkıyor | Otomatik taramalar bölümünün altındaki **Kategori** listesinden seçim yapın. |
 | Kayıt düğmesi kapalı | Panelin üstündeki not nedenini yazar (ör. karar bekleyen sayfalar). |
 | Taramayı açamıyorum | Analizi süren tarama açılamaz; elle eklenmiş PDF'ler varsa önce kaydedin veya temizleyin. |
 | Mühür yanlış bulunuyor veya kaçıyor | Önizlemedeki mühür değerine bakarak [Mühür doğruluğu](#mühür-doğruluğu) eşiğini ayarlayın. |
