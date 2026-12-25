@@ -5,7 +5,7 @@
 | | |
 | --- | --- |
 | **Ürün** | Arar |
-| **Sürüm** | 1.5 |
+| **Sürüm** | 1.6 |
 | **Geliştiren** | ZORKAS A.Ş. |
 | **Platform** | Windows 10 / 11 (x64) |
 | **Arayüz dili** | Türkçe |
@@ -38,10 +38,9 @@ farklı kaynak dosyaları kendiliğinden birleştirmez ve mevcut dosyaların üz
 - Barkod başlığının gömülü Tesseract OCR ile doğrulanması; şablon veya sabit numara gerektirmez
 - Şablondan bağımsız yuvarlak mühür tespiti ve renk sınıflandırması
 - Taranmış (tek görüntü) ve dijital olarak oluşturulmuş PDF'lerin otomatik ayrımı
-- Belgelerin arasına konan yazısız renkli ayraç sayfalarının (boş veya barkodlu) tanınması;
-  ayraçlar hiçbir zaman kaydedilmez, isteğe bağlı olarak önizlemede gösterilir
-- Ayraçların ayarlarda verilen barkod yazısından tanınması ve isteğe bağlı olarak belgelerin
-  kapağa göre değil ayraca göre ayrılması
+- Belgelerin arasına konan ayraç sayfalarının yalnızca ayarlarda verilen barkod yazısından
+  tanınması; ayraçlar hiçbir zaman kaydedilmez, isteğe bağlı olarak önizlemede gösterilir
+- İsteğe bağlı olarak belgelerin kapağa göre değil ayraca göre ayrılması
 - Birden fazla sayfalık kapakların tanınması: kapağın arkasından aynı barkodla ve mühürsüz
   gelen sayfalar kapağın parçası olarak aynı belgenin başında kalır
 - Aynı Receiving Report kapağının ikinci kez gelmesi halinde iptal sayfası uyarısı;

@@ -15,7 +15,6 @@ from .barcodes import barcode_regions, decode_blurred_code39, decode_region, fin
 from .models import Evidence, PageResult, separator_match
 from .offline import local_path
 from .report_ocr import strip_heading, without_bar_tips
-from .separators import is_separator
 from .stamps import find_stamps
 
 PDF_LOCK = threading.RLock()  # PDFium is not safe for simultaneous thread calls.
@@ -189,9 +188,6 @@ def find_report_barcodes(gray,dpi,cancel=None,unread=None):
     return reports,others,headings,boxes
 
 
-SEPARATOR_REASON='Renkli ayraç sayfası: yazı içermiyor. Belgelere eklenmez ve kaydedilmez.'
-
-
 def _separator_value(values,unread,text):
     """The barcode value that makes this page a separator, or ''.
 
@@ -217,8 +213,8 @@ def analyze_page(result,cancel=None, *, stamp_threshold=.85, scan_stamp_threshol
     first_page: whether this is the first page of its PDF for the first-page
     check; by default only page 1 is. Separator sheets in front of it do not
     count, so the caller passes True for the page right after them.
-    separator_barcode: text inside the barcode of separator pages; when given,
-    paper colour no longer makes a separator.
+    separator_barcode: text inside the barcode of separator pages. Nothing else
+    makes a separator, so without it no page is one.
     split: documents are split at separators, so covers and stamps do not
     matter; the Receiving Report number is still read to name the document.
     """
@@ -232,13 +228,6 @@ def analyze_page(result,cancel=None, *, stamp_threshold=.85, scan_stamp_threshol
     rgb,scale,scanned=loaded
     dpi=scale*72
     result.split=separator_barcode if split else ''
-    if not separator_barcode and is_separator(rgb,dpi):
-        # Coloured sheets put between documents while scanning: no barcode,
-        # stamp or first-page rule applies, and they are never saved.
-        result.barcode,result.target_found,result.stamp='',False,'none'
-        result.evidence,result.other_barcodes,result.first_page_error=[],[],False
-        result.state,result.reason='separator',SEPARATOR_REASON
-        return result
     gray=cv2.cvtColor(rgb,cv2.COLOR_RGB2GRAY)
     unread=[] if separator_barcode else None
     reports,others,headings,boxes=find_report_barcodes(gray,dpi,cancel,unread)

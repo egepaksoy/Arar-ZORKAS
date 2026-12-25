@@ -102,7 +102,14 @@ class SeparatorBarcodeTests(unittest.TestCase):
                             ('printed text only', sheet(text='AYRAC-001'))):
             with self.subTest(name):
                 self.assertNotEqual(self.analyze(image, separator_barcode='AYRAC').state, 'separator')
-        self.assertEqual(self.analyze(sheet(colour=orange)).state, 'separator')   # setting empty: as before
+
+    def test_without_a_separator_text_no_page_is_a_separator(self):
+        orange = (236, 132, 52)
+        for name, image in (('coloured blank', sheet(colour=orange)), ('white blank', sheet()),
+                            ('coloured with barcode', poster('SEPERATOR', 7)),
+                            ('sideways', poster('SEPERATOR', 7).rotate(90, expand=True))):
+            with self.subTest(name):
+                self.assertNotEqual(self.analyze(image).state, 'separator')
 
     def test_barcode_printed_across_the_sheet_is_read(self):
         # Bars about 1 mm wide or more, on coloured paper, as on real separator sheets.

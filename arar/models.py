@@ -71,8 +71,8 @@ class Settings:
     review_mixed_stamp: bool = True
     review_plain_stamp: bool = True
     show_separators: bool = False
-    # Text inside the barcode of separator pages. When set, only such pages are
-    # separators; otherwise blank coloured sheets are.
+    # Text inside the barcode of separator pages. Only such pages are separators;
+    # when it is empty, no page is one unless the user marks it.
     separator_barcode: str = ''
     split_by_separator: bool = False  # documents end at separators, not at covers
     duplicate_cover: str = 'ask'

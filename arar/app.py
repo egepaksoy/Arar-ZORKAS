@@ -1732,7 +1732,7 @@ class ArarApp:
         note(separators,'Barkodunun değerinde bu yazı geçen her sayfa ayraçtır; sayfanın rengi ve üzerindeki diğer '
              'yazılar önemsizdir. Örnek: AYRAC yazarsanız AYRAC-001 ve AYRAC-002 de ayraç olur. En az 3 karakter '
              'girin; birden fazla değeri virgülle ayırın.')
-        note(separators,'Boş bırakılırsa barkoda bakılmaz; yazısız renkli sayfalar (boş veya yalnızca barkodlu) ayraç sayılır.')
+        note(separators,'Boş bırakılırsa hiçbir sayfa kendiliğinden ayraç sayılmaz; boş veya renkli sayfalar da ayraç değildir.')
         self.label(separators,'Belgeleri ayırma',size=12,bold=True).pack(anchor='w',padx=20,pady=(18,6))
         split_by_separator=tk.BooleanVar(value=self.settings.split_by_separator)
         ttk.Checkbutton(separators,text='PDF\'leri kapağa göre değil, ayraç sayfasına göre ayır',

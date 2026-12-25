@@ -14,6 +14,7 @@ from arar import parallel
 from arar.detection import analyze_page, list_pages
 from arar.models import PageResult
 from arar.parallel import PageReader
+from tests.test_separator_split import poster
 
 
 class PageReaderTests(unittest.TestCase):
@@ -21,7 +22,7 @@ class PageReaderTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp = tempfile.TemporaryDirectory()
         cls.source = Path(cls.temp.name)/'tarama.pdf'
-        sheets = [Image.new('RGB', (620, 877), (236, 132, 52)) for _ in range(2)]   # separators in front
+        sheets = [poster('AYRAC', 9).resize((620, 877)) for _ in range(2)]   # separators in front
         for i in range(6):
             sheet = Image.new('RGB', (620, 877), 'white')
             ImageDraw.Draw(sheet).text((80, 300), f'Belge metni {i}', font=ImageFont.load_default(size=30), fill='black')
@@ -55,7 +56,7 @@ class PageReaderTests(unittest.TestCase):
                 self.assertEqual(pages, expected)
         # The page after the leading separators is the first page of the PDF.
         pages = list_pages(self.source)
-        self.read(pages)
+        self.read(pages, separator_barcode='AYRAC')
         self.assertEqual([p.state for p in pages], ['separator']*2+['review']+['attachment']*5)
         self.assertEqual([p.first_page_error for p in pages], [False]*2+[True]+[False]*5)
 

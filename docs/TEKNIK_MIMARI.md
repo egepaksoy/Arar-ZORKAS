@@ -29,7 +29,6 @@ main.py
      │   └─ arar/exporter.py   kayıpsız PDF yazımı, işlem raporu
      ├─ arar/parallel.py       birden fazla sayfanın aynı anda analizi (yardımcı işlemler)
      ├─ arar/detection.py      sayfa görüntüleme ve sayfa kararı
-     │   ├─ arar/separators.py renkli ayraç sayfası tespiti
      │   ├─ arar/barcodes.py   barkod bölgesi bulma, Code 39 / Code 128 çözme
      │   ├─ arar/report_ocr.py başlık OCR'ı (Tesseract)
      │   └─ arar/stamps.py     mühür tespiti ve renk sınıflandırması
@@ -41,7 +40,6 @@ main.py
 | `app.py` | Ana pencere, ayarlar penceresi, önizleme, kullanıcı kararları; arka plan işlerinden gelen olayları kuyruk üzerinden işler. |
 | `detection.py` | PDF sayfasını analiz çözünürlüğünde görüntüler, barkod/başlık/mühür bulgularını birleştirir ve sayfa durumunu belirler. |
 | `parallel.py` | `PageReader`: sayfaları yardımcı işlemlerde önceden okur, sonuçları sayfa sırasıyla verir. |
-| `separators.py` | Yazı içermeyen renkli ayraç sayfalarını kâğıt rengi ve mürekkep dağılımından tanır. |
 | `barcodes.py` | Dikey çubuk yoğunluğuna dayalı bölge bulma; çalışma uzunluğu (run-length) analiziyle Code 39 ve Code 128 çözme, Code 128 sağlama toplamı doğrulaması. |
 | `report_ocr.py` | Barkodun yanındaki dar metin şeridini Tesseract LSTM ile okur ve "RECEIVING REPORT NO" başlığına benzerliğini ölçer. |
 | `stamps.py` | Yuvarlak halka adaylarını bulur, halka geometrisini kutupsal koordinatlarda ölçer, mürekkep rengini sınıflandırır. |
@@ -115,29 +113,13 @@ Kullanıcı ayarındaki eşik (varsayılan 85 / 74) varsayılan değere oranlana
 
 ### 3.4 Ayraç sayfaları
 
-`separator_barcode` ayarı doluysa ayraç yalnızca barkoddan tanınır: sayfadaki herhangi bir
+Ayraç yalnızca `separator_barcode` ayarındaki yazıdan tanınır; ayar boşsa hiçbir sayfa
+kendiliğinden ayraç olmaz, kâğıt rengine veya sayfanın boş olmasına bakılmaz. Sayfadaki herhangi bir
 barkodun değeri ayardaki yazılardan birini içeriyorsa (`models.separator_match`) sayfa ayraçtır.
 En fazla iki okunamayan barkodu olan sayfalarda bunlar bulanık Code 39 okuyucusuyla da denenir.
 Eşleşme yoksa sayfa, barkod bölgesi aranmadan 3 mm aralıklarla boydan boya ve üç ölçekte satır satır
 okunur (`barcodes.find_value_on_lines`). Böylece çok büyük, çok uzun çubuklu veya küçük ayraç
 barkodları da bulunur; değerin en az iki satırda okunması gerekir.
-Aşağıdaki renk kuralı bu durumda uygulanmaz; yalnızca ayar boşken geçerlidir.
-
-Barkod, OCR ve mühür aşamalarından önce sayfanın bir ayraç olup olmadığına bakılır
-(`separators.is_separator`):
-
-1. **Kâğıt rengi:** Kenarlardan %8 dışarıda bırakılarak (tarayıcı kenarları, gölge, delgeç
-   delikleri) düşük çözünürlükte kâğıdın ortanca rengi ölçülür. Kâğıt renkli değilse
-   (RGB kanalları arası fark < 30 ve gri ton 70–200 aralığı dışında) sayfa ayraç değildir;
-   beyaz sayfalar için ek maliyet yoktur. Sayfanın en az %70'i bu renkte olmalıdır.
-2. **Mürekkep:** Sayfa 200 dpi'ye indirilir; kapama (closing) işlemiyle yerel kâğıt
-   rengi tahmin edilir ve bundan en az 45 düzey koyu pikseller mürekkep sayılır. Kâğıt
-   renginden 50 düzeyden fazla sapan geniş alanlar (resim, etiket) da içerik sayılır.
-3. **Barkod bölgeleri:** En az 4 mm yüksekliğindeki dikey çizgiler birleştirilir;
-   sütunları düzenli olarak dolu/boş olan ve en az 10 mm genişliğindeki bölgeler barkod
-   kabul edilir. Bu bölgeler ve hemen altındaki/üstündeki rakam şeridi dışarıda bırakılır.
-4. **Karar:** Geriye en fazla 3 küçük leke (toplam ≤ 3 mm²) kalıyorsa sayfa ayraçtır;
-   tek bir basılı harf bile bu sınırı aşar.
 
 Ayraç sayfası `separator` durumunu alır; barkod, mühür ve ilk sayfa kontrolü uygulanmaz.
 İlk sayfa kontrolü, PDF'in başındaki ayraçlardan sonraki ilk sayfaya uygulanır
@@ -280,7 +262,7 @@ sahiptir; aynı parmak izi ikinci kez kuyruğa alınmaz.
 | Test dosyası | Kapsam |
 | --- | --- |
 | `test_core.py` | Ayarlar, gruplama, mühür kuralı, barkod çözme, PDF dışa aktarma, ağ engeli |
-| `test_separators.py` | Ayraç sayfası tespiti, gruplamada atlanması, kayıttan dışlanması, ilk sayfa kontrolü |
+| `test_separators.py` | Ayraç sayfasının analizi, gruplamada atlanması, kayıttan dışlanması, ilk sayfa kontrolü |
 | `test_categories.py` | Kategori adları ve ayarları, giriş klasöründen veya ana ekrandan kategori, kategorisiz taramanın bekletilmesi, klasör/dosya adı/JSON kaydı, eski kuyruğun yükseltilmesi |
 | `test_separator_split.py` | Ayraç barkodu ile tanıma, ayraca göre ayırma, PDF'ler arası birleşme, otomatik kayıt |
 | `test_cover_continuation.py` | Kapak devamı kuralı: koşulları, art arda kapaklar, gruplama, tarama kuyruğunda otomatik kayıt |
