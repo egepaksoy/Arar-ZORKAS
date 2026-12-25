@@ -115,6 +115,9 @@ Kullanıcı ayarındaki eşik (varsayılan 85 / 74) varsayılan değere oranlana
 `separator_barcode` ayarı doluysa ayraç yalnızca barkoddan tanınır: sayfadaki herhangi bir
 barkodun değeri ayardaki yazılardan birini içeriyorsa (`models.separator_match`) sayfa ayraçtır.
 En fazla iki okunamayan barkodu olan sayfalarda bunlar bulanık Code 39 okuyucusuyla da denenir.
+Eşleşme yoksa sayfa, barkod bölgesi aranmadan 3 mm aralıklarla boydan boya ve üç ölçekte satır satır
+okunur (`barcodes.find_value_on_lines`). Böylece çok büyük, çok uzun çubuklu veya küçük ayraç
+barkodları da bulunur; değerin en az iki satırda okunması gerekir.
 Aşağıdaki renk kuralı bu durumda uygulanmaz; yalnızca ayar boşken geçerlidir.
 
 Barkod, OCR ve mühür aşamalarından önce sayfanın bir ayraç olup olmadığına bakılır

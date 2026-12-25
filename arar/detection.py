@@ -11,7 +11,7 @@ import cv2
 import numpy as np
 import pypdfium2 as pdfium
 
-from .barcodes import barcode_regions, decode_blurred_code39, decode_region
+from .barcodes import barcode_regions, decode_blurred_code39, decode_region, find_value_on_lines
 from .models import Evidence, PageResult, separator_match
 from .offline import local_path
 from .report_ocr import strip_heading
@@ -246,6 +246,7 @@ def analyze_page(result,cancel=None, *, stamp_threshold=.85, scan_stamp_threshol
         return result
     if separator_barcode:
         value=_separator_value([b.value for b,_,_ in reports if b is not None]+others,unread,separator_barcode)
+        value=value or find_value_on_lines(gray,dpi,lambda v:separator_match(v,separator_barcode),cancel)
         if value:
             result.barcode,result.target_found,result.stamp='',False,'none'
             result.evidence,result.other_barcodes,result.first_page_error=[],[value],False

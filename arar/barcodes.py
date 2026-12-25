@@ -532,6 +532,37 @@ def _read_row(image, y):
     return found
 
 
+LINE_STEP_MM = 3            # distance of the lines read across the page
+LINE_DPI = (375, 150, 60)   # together they keep bars of 0.2 to 3 mm a few pixels wide
+
+
+def find_value_on_lines(gray, dpi, wanted, cancel=None):
+    """First barcode value accepted by ``wanted`` on lines across the whole page, or ''.
+
+    ``barcode_regions`` expects a symbol of ordinary size and shape. This looks
+    for no shape at all, so bars may be of any height and spread over the whole
+    page. A value must be read on two lines, as in ``decode_region``.
+    """
+    step, half = max(1, int(LINE_STEP_MM*dpi/25.4)), max(1, int(dpi/50))
+    for page in (gray, cv2.rotate(gray, cv2.ROTATE_90_CLOCKWISE)):
+        seen = set()
+        for y in range(step, page.shape[0]-half, step):
+            if cancel is not None and cancel.is_set():
+                return ''
+            line = page[y-half:y+half+1].mean(axis=0).astype(np.float32).reshape(1, -1)
+            values = set()
+            for target in LINE_DPI:
+                size = (max(1, int(line.shape[1]*target/dpi)), 1)
+                row = cv2.resize(line, size, interpolation=cv2.INTER_AREA if target < dpi else cv2.INTER_CUBIC).ravel()
+                for direction in (row, row[::-1]):
+                    values.update(b.value for b in read_gray_line(direction) if wanted(b.value))
+            again = values & seen
+            if again:
+                return min(again)
+            seen |= values
+    return ''
+
+
 def decode_region(gray, box, dpi, rows=9):
     """Decode the barcode in ``box`` of a grayscale page.
 

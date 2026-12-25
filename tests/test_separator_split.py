@@ -10,7 +10,7 @@ activate_local_dependencies()
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from pypdf import PdfReader
-from arar.barcodes import CODE39_RAW
+from arar.barcodes import CODE39_RAW, WIDTHS
 from arar.detection import analyze_page, list_pages
 from arar.exporter import export_groups
 from arar.models import PageResult, Settings, build_groups, separator_match
@@ -24,6 +24,22 @@ def bars(value, module=4):
             row.extend([i % 2 == 0]*module*(3 if element.isupper() else 1))
         row.extend([False]*module)
     return Image.fromarray(np.where(np.tile(row+[False]*30, (90, 1)), 0, 255).astype('uint8'))
+
+
+def poster(value, module, height=270, colour=(200, 118, 44), ink=(70, 42, 24)):
+    """A sheet whose Code 128 barcode has an unusual size or shape."""
+    symbols = [104]+[ord(char)-32 for char in value]
+    symbols += [(104+sum(i*v for i, v in enumerate(symbols[1:], 1))) % 103, 106]
+    image = Image.new('RGB', (1240, 1754), colour)
+    draw = ImageDraw.Draw(image)
+    x = 90
+    for symbol in symbols:
+        for i, width in enumerate(WIDTHS[symbol]):
+            if i % 2 == 0:
+                draw.rectangle((x, 700, x+int(width)*module-1, 700+height), fill=ink)
+            x += int(width)*module
+    assert x < 1200
+    return image
 
 
 def sheet(barcode='', text='', heading='', colour='white', turn=0):
@@ -87,6 +103,22 @@ class SeparatorBarcodeTests(unittest.TestCase):
             with self.subTest(name):
                 self.assertNotEqual(self.analyze(image, separator_barcode='AYRAC').state, 'separator')
         self.assertEqual(self.analyze(sheet(colour=orange)).state, 'separator')   # setting empty: as before
+
+    def test_barcode_printed_across_the_sheet_is_read(self):
+        # Bars about 1 mm wide or more, on coloured paper, as on real separator sheets.
+        for value, module in (('SEPERATOR', 7), ('AYRAC', 9), ('AYRAC', 12)):
+            for turn in (0, 90, 180, 270):
+                with self.subTest(value=value, module=module, turn=turn):
+                    result = self.analyze(poster(value, module).rotate(turn, expand=True),
+                                          separator_barcode=value, split=True)
+                    self.assertEqual((result.state, result.other_barcodes), ('separator', [value]))
+        # Bars much taller than the symbol is wide, and a wide symbol with short bars.
+        for module, height in ((2, 270), (3, 800), (6, 800), (12, 60)):
+            with self.subTest(module=module, height=height):
+                result = self.analyze(poster('AYRAC', module, height), **SPLIT)
+                self.assertEqual((result.state, result.other_barcodes), ('separator', ['AYRAC']))
+        other = self.analyze(poster('URUN-5', 9), **SPLIT)
+        self.assertEqual(other.state, 'attachment')
 
     def test_splitting_needs_no_cover_stamp_or_review(self):
         blank = self.analyze(sheet(text='Yazı'), **SPLIT)

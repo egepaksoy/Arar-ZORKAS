@@ -245,7 +245,8 @@ bölümündeki **Ayraç barkodu veya barkodun içindeki yazı** alanı nasıl ta
 
 - **Alan doluysa** yalnızca barkodunun değerinde bu yazı geçen sayfalar ayraçtır. `AYRAC`
   yazıldığında `AYRAC-001` ve `AYRAC-002` de eşleşir; büyük/küçük harf ve Türkçe harf farkı
-  önemsizdir. Sayfanın rengi, üzerindeki yazılar ve sayfanın yönü önemli değildir. En az 3
+  önemsizdir. Sayfanın rengi, üzerindeki yazılar, sayfanın yönü ve barkodun
+  boyutu önemli değildir; barkod Code 128 veya Code 39 türünde olmalıdır. En az 3
   karakter girilir; birden fazla değer virgülle ayrılır. Belge barkodlarınızda (ör. Receiving
   Report numaralarında) geçmeyen bir yazı seçin.
 - **Alan boşsa** yazısız renkli sayfalar ayraç sayılır: kâğıt renkli olmalı, sayfa boş olmalı
