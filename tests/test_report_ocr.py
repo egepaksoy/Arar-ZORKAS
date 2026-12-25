@@ -10,7 +10,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from arar.barcodes import CODE39_RAW, WIDTHS, barcode_regions, decode_blurred_code39, decode_region
-from arar.detection import analyze_page, list_pages
+from arar.detection import analyze_page, find_report_barcodes, list_pages
 from arar.report_ocr import heading_distance, strip_heading
 from arar.stamps import Stamp
 
@@ -82,6 +82,21 @@ class HeadingTests(unittest.TestCase):
         self.assertGreater(strip_heading(label[box[1]-8:box[3]+6]),.8)
         self.assertEqual(strip_heading(label[box[3]+10:box[3]+76]),0.)   # the bars alone
         self.assertEqual(strip_heading(np.full((40,300),230,np.uint8)),0.)
+
+    def test_heading_of_a_tilted_scan_is_read(self):
+        # Bars of a tilted symbol reach into the strip above it, and at 1.5 degrees
+        # the first letters touch its bottom edge as well.
+        widths=np.array(code39_widths('TEST12026163'))
+        symbol=np.repeat(np.arange(len(widths))%2==0,widths*5)
+        image=Image.new('L',(1500,700),250)
+        ImageDraw.Draw(image).text((200,250),'RECEIVING REPORT NO',font=ImageFont.load_default(size=34),fill=30)
+        image.paste(Image.fromarray(np.where(np.tile(symbol,(80,1)),30,250).astype(np.uint8)),(200,289))
+        for angle in (-1.5,-1,-.5,-.25,0,.25,.5,1,1.5):
+            with self.subTest(angle=angle):
+                page=np.asarray(image.rotate(angle,Image.Resampling.BICUBIC,fillcolor=250))
+                reports,others,_,_=find_report_barcodes(page,300)
+                self.assertEqual([b.value for b,_,_ in reports],['TEST12026163'])
+                self.assertEqual(others,[])
 
     def test_bars_are_found_but_text_lines_are_not(self):
         image,_=report_image()

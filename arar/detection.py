@@ -14,7 +14,7 @@ import pypdfium2 as pdfium
 from .barcodes import barcode_regions, decode_blurred_code39, decode_region, find_value_on_lines
 from .models import Evidence, PageResult, separator_match
 from .offline import local_path
-from .report_ocr import strip_heading
+from .report_ocr import strip_heading, without_bar_tips
 from .separators import is_separator
 from .stamps import find_stamps
 
@@ -117,7 +117,7 @@ def _heading_beside(page,region,sides,enlarge):
     for below in sides:
         for depth in (.65,1.1):
             strip,strip_box=_strip(page,region,below,depth)
-            strip=cv2.resize(strip,None,fx=enlarge,fy=enlarge,interpolation=cv2.INTER_CUBIC)
+            strip=cv2.resize(without_bar_tips(strip),None,fx=enlarge,fy=enlarge,interpolation=cv2.INTER_CUBIC)
             confidence=strip_heading(strip)
             if confidence:
                 return confidence,strip_box

@@ -70,7 +70,8 @@ sonuç kalitesini belirler. Tek dosyada en fazla 5000 sayfa desteklenir.
    her karakter ikinci adayından belirgin biçimde iyiyse ve barkodun üst ve alt yarısı aynı
    sonucu veriyorsa kabul edilir.
 3. **Başlık doğrulama:** Yalnızca barkodun hemen üzerindeki dar şerit (ters basılmış
-   barkodlarda altındaki) OCR ile okunur. Metin, "RECEIVING REPORT NO" ifadesine en fazla
+   barkodlarda altındaki) OCR ile okunur. Eğik taramada şeride giren barkod çizgilerinin
+   uçları okumadan önce silinir (`without_bar_tips`). Metin, "RECEIVING REPORT NO" ifadesine en fazla
    üç düzenleme mesafesindeyse ve "REPORT NO" bölümü en fazla bir düzenleme farklıysa barkod
    Receiving Report numarası sayılır. Böylece yalnızca "RECEIVING REPORT" yazan sayfa başlığı
    veya "PART NO" gibi etiketler kabul edilmez.
