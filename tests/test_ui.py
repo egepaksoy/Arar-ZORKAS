@@ -13,7 +13,7 @@ from unittest.mock import patch
 from local_dependencies import activate_local_dependencies
 activate_local_dependencies()
 from pypdf import PdfWriter
-from arar.app import ArarApp
+from arar.app import AMBER, ArarApp
 from arar.models import PageResult, Settings, build_groups
 from arar.scanning import ScanStore, encode_pages
 
@@ -161,7 +161,7 @@ class DesktopTests(unittest.TestCase):
         source=Path(self.temp.name)/name
         source.write_bytes(self.source.read_bytes())
         stat=source.stat()
-        job_id=self.app.scan_store.enqueue(source,'Tarama_1',(stat.st_size,stat.st_mtime_ns))
+        job_id=self.app.scan_store.enqueue(source,'Tarama_1',(stat.st_size,stat.st_mtime_ns),'Kategori 1')
         job=next(job for job in self.app.scan_store.jobs() if job['id']==job_id)
         from arar.scanning import decode_pages
         pages=decode_pages(job['pages'])
@@ -227,10 +227,10 @@ class DesktopTests(unittest.TestCase):
         self.pump_until(lambda:self.app.events.empty())
         tree=self.app.scan_tree
         self.assertEqual(list(tree.get_children()),[first,second])
-        values=tree.item(second,'values')
-        self.assertEqual(values[2],'Analiz ediliyor')
-        self.assertIn('3/11',values[3])
-        self.assertEqual(tree.item(first,'values')[2],'Onay bekliyor')
+        values=tree.set(second)
+        self.assertEqual(values['state'],'Analiz ediliyor')
+        self.assertIn('3/11',values['progress'])
+        self.assertEqual(tree.set(first,'state'),'Onay bekliyor')
         tree.selection_set(second)
         self.app._refresh_scan_queue()
         self.assertEqual(tree.selection(),(second,))
@@ -304,7 +304,7 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual([store.get(job)['status'] for job in (first,second,blocked)],['done','done','review'])
         for job in (first,second):
             folder=Path(store.get(job)['archive'])
-            self.assertTrue((folder/'REPORT.pdf').is_file())
+            self.assertTrue((folder/'REPORT_Kategori 1.pdf').is_file())
             self.assertTrue((folder/'Arar_onay.json').is_file())
         self.assertEqual(self.app.scan_ids,[blocked])
         self.assertTrue(Path(store.get(first)['original']).is_file())
@@ -379,9 +379,9 @@ class DesktopTests(unittest.TestCase):
         self.app.clear_files()
         self.app._refresh_scan_queue()
         tree=self.app.scan_tree
-        self.assertEqual(tree.item(ready,'values')[4],'✓ Kaydedilebilir')
-        self.assertEqual(tree.item(blocked,'values')[4],'⚠ Önce inceleyin')
-        self.assertEqual(tree.item(busy,'values')[4],'… Analiz bitince')
+        self.assertEqual(tree.set(ready,'save'),'✓ Kaydedilebilir')
+        self.assertEqual(tree.set(blocked,'save'),'⚠ Önce inceleyin')
+        self.assertEqual(tree.set(busy,'save'),'… Analiz bitince')
         tree.selection_set(ready)
         self.root.update()
         self.assertIn('Kaydedilebilir',self.app.scan_note.get())
@@ -399,12 +399,12 @@ class DesktopTests(unittest.TestCase):
         job_id=self._needs_decision_scan('a.pdf')
         self.app.clear_files()
         self.app._refresh_scan_queue()
-        self.assertEqual(self.app.scan_tree.item(job_id,'values')[4],'⚠ Önce inceleyin')
+        self.assertEqual(self.app.scan_tree.set(job_id,'save'),'⚠ Önce inceleyin')
         self.app.scan_tree.selection_set(job_id)
         self.app.open_scan()
         self.app.pages[1].decision='attachment'
         self.app._refresh_scan_queue()
-        self.assertEqual(self.app.scan_tree.item(job_id,'values')[4],'✓ Kaydedilebilir')
+        self.assertEqual(self.app.scan_tree.set(job_id,'save'),'✓ Kaydedilebilir')
 
     def test_single_approval_note_explains_why_the_button_is_disabled(self):
         app=self.app
@@ -504,7 +504,7 @@ class DesktopTests(unittest.TestCase):
         error.assert_not_called()
         job=next(job for job in self.app.scan_store.jobs() if job['id']==job_id)
         self.assertEqual(job['status'],'done')
-        self.assertTrue((Path(job['archive'])/'REPORT.pdf').is_file())
+        self.assertTrue((Path(job['archive'])/'REPORT_Kategori 1.pdf').is_file())
         self.assertTrue((Path(job['archive'])/'Arar_onay.json').is_file())
         self.assertTrue(Path(job['original']).is_file())
         self.assertIsNone(self.app.scan_job_id)
@@ -1095,16 +1095,59 @@ class DesktopTests(unittest.TestCase):
         self.app.scan_tree.selection_set(job_id)
         self.app.open_scan()
         self.assertEqual(self.app.category_var.get(),'Kategori 2')
-        self.choose_category(3)
+        self.choose_category(2)
         self.assertEqual(store.get(job_id)['category'],'Kategori 3')
-        self.choose_category(0)
-        self.assertEqual((store.get(job_id)['category'],self.app.category_var.get()),('','Kategorisiz'))
+        self.assertEqual(self.app.scan_tree.set(job_id,'category'),'Kategori 3')
         self.app.clear_files()
         self.assertEqual((self.app.category_var.get(),self.app.manual_category),('Kategori 1','Kategori 1'))
+
+    def test_scans_get_the_category_chosen_for_incoming_scans(self):
+        app=self.app
+        app.settings.auto_watch,app.settings.input_dirs=True,['C:/in']
+        app._show_category()
+        self.assertEqual((app.incoming_var.get(),app.incoming_label.cget('fg')),('Kategori seçin…',AMBER))
+        app.incoming_box.current(2)
+        app.incoming_box.event_generate('<<ComboboxSelected>>')
+        self.root.update()
+        self.assertEqual((app.scan_worker.category,app.incoming_var.get()),('Kategori 2','Kategori 2'))
+        self.assertNotEqual(app.incoming_label.cget('fg'),AMBER)
+        self.assertEqual(app.manual_category,'Kategori 1')      # PDFs added by hand keep their own
+        app._toggle_scans()
+        self.root.update()
+        self.assertTrue(app.incoming_box.winfo_ismapped())      # also with the list folded away
+        app._toggle_scans()
+        app.incoming_box.current(0)
+        app.incoming_box.event_generate('<<ComboboxSelected>>')
+        self.assertEqual((app.scan_worker.category,app.incoming_var.get()),('','Kategori seçin…'))
+        app.settings.input_categories={'C:/in':'Kategori 3'}
+        app._show_category()
+        self.assertNotEqual(app.incoming_label.cget('fg'),AMBER)      # every folder has its own
+
+    def test_listed_scans_need_a_category_before_saving_and_get_it_together(self):
+        app=self.app
+        ids=[self._queued_scan(name) for name in ('a.pdf','b.pdf')]
+        app.scan_store.set_category(ids,'')
+        app.clear_files()
+        app._refresh_scan_queue()
+        tree=app.scan_tree
+        self.assertEqual((tree.set(ids[0],'category'),tree.set(ids[0],'save')),('Seçilmedi','⚠ Kategori seçin'))
+        tree.selection_set(ids)
+        self.root.update()
+        self.assertIn('Kategori seçilmedi',app.scan_note.get())
+        with patch('arar.app.messagebox.showinfo') as info:
+            app.approve_selected_scans()
+        self.assertIn('Kategori seçilmedi',info.call_args.args[1])
+        app.scan_category_box.current(1)
+        app.scan_category_box.event_generate('<<ComboboxSelected>>')
+        self.root.update()
+        self.assertEqual([app.scan_store.get(i)['category'] for i in ids],['Kategori 2']*2)
+        self.assertEqual((tree.set(ids[1],'category'),tree.set(ids[1],'save')),('Kategori 2','✓ Kaydedilebilir'))
+        self.assertEqual(app.scan_category_box.get(),'Kategori ver…')
 
     def test_categories_are_edited_and_given_to_input_folders_in_settings(self):
         folder=Path(self.temp.name)/'input'
         folder.mkdir()
+        self.app.scan_worker.category='Kategori 2'     # removed below
         with patch('arar.models.ROOT',Path(self.temp.name)):
             self.app.settings.input_dirs=[str(folder)]
             self.app.show_settings()
@@ -1123,7 +1166,7 @@ class DesktopTests(unittest.TestCase):
             self.assertLessEqual(tabs.bbox(6)[0]+tabs.bbox(6)[2] if tabs.bbox(6) else 0,tabs.winfo_width())
             tree,box=find(scanning,'Treeview'),find(scanning,'TCombobox')
             tree.selection_set('0')
-            box.configure(values=['Kategorisiz','Kategori 1','Kategori 2','Kategori 3'])
+            box.configure(values=['Atamayı kaldır','Kategori 1','Kategori 2','Kategori 3'])
             box.current(1)
             box.event_generate('<<ComboboxSelected>>')
             self.root.update()
@@ -1152,6 +1195,7 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(loaded.categories,['Fatura','Kategori 3','İrsaliye'])
         self.assertEqual(loaded.input_categories,{str(folder):'Fatura'})
         self.assertEqual((self.app.manual_category,self.app.category_var.get()),('Fatura','Fatura'))
+        self.assertEqual((self.app.scan_worker.category,self.app.incoming_var.get()),('','Kategori seçin…'))
 
     def test_pause_setting_is_saved(self):
         with patch('arar.models.ROOT',Path(self.temp.name)):
@@ -1611,7 +1655,7 @@ class DesktopTests(unittest.TestCase):
         source=Path(self.pdf('scan.pdf',3))
         stat=source.stat()
         store=self.app.scan_store
-        job_id=store.enqueue(source,'Tarama_1',(stat.st_size,stat.st_mtime_ns))
+        job_id=store.enqueue(source,'Tarama_1',(stat.st_size,stat.st_mtime_ns),'Kategori 1')
         job=store.get(job_id)
         pages=[PageResult(job['snapshot'],0,state='cover',barcode='RR-1',target_found=True,stamp='blue'),
                PageResult(job['snapshot'],1,state='review',barcode='RR-1',target_found=True,stamp='blue',

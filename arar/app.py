@@ -19,7 +19,7 @@ from .models import (COVER_STATES, SKIPPED_STATES, Settings, check_categories, a
 from .detection import analyze_page, list_pages, render_page
 from .offline import local_path
 from .parallel import PageReader, shutdown
-from .scanning import (ScanStore, ScanWorker, approval_problem, archive_approved, archive_committed, decode_pages,
+from .scanning import (CATEGORY_MISSING, ScanStore, ScanWorker, approval_problem, archive_approved, archive_committed, decode_pages,
                        encode_pages, reserve_archive, write_archive)
 
 ICONS=Path(__file__).resolve().parent.parent/'assets'/'icons'
@@ -57,6 +57,7 @@ class ArarApp:
         self.scan_problems={}
         self.manual_category=''     # chosen for PDFs added by hand; kept until changed
         self.category_var=tk.StringVar()
+        self.incoming_var=tk.StringVar()   # category given to automatic scans as they arrive
         self.scans_open=True
         self.scan_note=tk.StringVar()
         self.scan_progress={}
@@ -198,17 +199,24 @@ class ArarApp:
         self.scan_summary.pack(side='left',padx=14,pady=(10,8))
         for widget in (header,self.scan_arrow,title,self.scan_summary):
             widget.bind('<Button-1>',self._toggle_scans)
+        self.incoming_box=ttk.Combobox(header,textvariable=self.incoming_var,state='readonly',width=22,font=('Segoe UI',9))
+        self.incoming_box.pack(side='right',padx=(6,12),pady=(6,4))
+        self.incoming_box.bind('<<ComboboxSelected>>',self._incoming_selected)
+        self.incoming_box.bind('<MouseWheel>',lambda event:'break')
+        self.incoming_label=self.label(header,'Gelen taramaların kategorisi',size=9,bold=True)
+        self.incoming_label.pack(side='right',pady=(6,4))
         self.scan_body=tk.Frame(scans,bg=WHITE)
         self.scan_body.grid(row=1,column=0,sticky='ew')
         self.scan_body.grid_columnconfigure(0,weight=1)
         scan_table=tk.Frame(self.scan_body,bg=WHITE)
         scan_table.grid(row=0,column=0,sticky='ew',padx=(10,0),pady=(0,4))
         scan_table.grid_columnconfigure(0,weight=1)
-        self.scan_tree=ttk.Treeview(scan_table,columns=('label','file','state','progress','save','added'),
+        self.scan_tree=ttk.Treeview(scan_table,columns=('label','file','category','state','progress','save','added'),
                                     show='headings',height=4,selectmode='extended')
-        for key,title_text,width,stretch in (('label','Tarama',80,False),('file','Dosya',200,True),
-                                             ('state','Durum',115,False),('progress','İlerleme',235,False),
-                                             ('save','Kayıt',135,False),('added','Eklenme',70,False)):
+        for key,title_text,width,stretch in (('label','Tarama',68,False),('file','Dosya',122,True),
+                                             ('category','Kategori',105,False),
+                                             ('state','Durum',102,False),('progress','İlerleme',226,False),
+                                             ('save','Kayıt',120,False),('added','Eklenme',75,False)):
             self.scan_tree.heading(key,text=title_text)
             self.scan_tree.column(key,width=width,minwidth=60,stretch=stretch,anchor='w')
         self.scan_tree.grid(row=0,column=0,sticky='ew')
@@ -236,6 +244,11 @@ class ArarApp:
         self.scan_approve_btn=ttk.Button(scan_buttons,text='Seçilenleri onayla ve kaydet',style='Primary.TButton',
                                          command=self.approve_selected_scans)
         self.scan_approve_btn.pack(fill='x',pady=(0,5))
+        self.scan_category_box=ttk.Combobox(scan_buttons,state='readonly',font=('Segoe UI',9))
+        self.scan_category_box.set('Kategori ver…')
+        self.scan_category_box.pack(fill='x',pady=(0,5))
+        self.scan_category_box.bind('<<ComboboxSelected>>',self._scan_category_selected)
+        self.scan_category_box.bind('<MouseWheel>',lambda event:'break')
         self.scan_remove_btn=ttk.Button(scan_buttons,text='Listeden kaldır',style='Compact.TButton',command=self.remove_scan)
         self.scan_remove_btn.pack(fill='x',pady=(0,5))
         self.scan_clear_btn=ttk.Button(scan_buttons,text='Listeyi temizle',style='Compact.TButton',
@@ -451,14 +464,17 @@ class ArarApp:
 
     def _show_category(self):
         category=self._category()
-        if self.scan_job_id:    # automatic scans may stay without a category
-            self.category_box.configure(values=['Kategorisiz',*self.settings.categories])
-            self.category_var.set(category or 'Kategorisiz')
-        else:
-            self.category_box.configure(values=self.settings.categories)
-            self.category_var.set(category or 'Kategori seçin…')
-        self.category_label.configure(text='Tarama kategorisi' if self.scan_job_id else 'Kategori',
-                                      fg=TEXT if category or self.scan_job_id else AMBER)
+        self.category_box.configure(values=self.settings.categories)
+        self.category_var.set(category or 'Kategori seçin…')
+        self.category_label.configure(text='Açık taramanın kategorisi' if self.scan_job_id else 'Elle eklenen PDF’lerin kategorisi',
+                                      fg=TEXT if category else AMBER)
+        self.scan_category_box.configure(values=self.settings.categories)
+        self.incoming_box.configure(values=['Seçim yok',*self.settings.categories])
+        incoming=self.scan_worker.category
+        self.incoming_var.set(incoming or 'Kategori seçin…')
+        needed=self.settings.auto_watch and any(folder not in self.settings.input_categories
+                                                for folder in self.settings.input_dirs)
+        self.incoming_label.configure(fg=AMBER if needed and not incoming else TEXT)
 
     def _category_selected(self,event=None):
         self.category_box.selection_clear()
@@ -466,11 +482,43 @@ class ArarApp:
         if self.busy or index<0:
             return
         if self.scan_job_id:
-            self.scan_store.update(self.scan_job_id,category=['',*self.settings.categories][index])
+            self.scan_store.set_category([self.scan_job_id],self.settings.categories[index])
+            self._refresh_scan_queue()
         else:
             self.manual_category=self.settings.categories[index]
         self._show_category()
         self._refresh_summary()
+
+    def _incoming_selected(self,event=None):
+        """Scans queued from now on get this category; those already listed keep theirs."""
+        self.incoming_box.selection_clear()
+        index=self.incoming_box.current()
+        if index<0:
+            return
+        self.scan_worker.category=['',*self.settings.categories][index]
+        self._show_category()
+        self.status_var.set(f'Bundan sonra gelen taramaların kategorisi: {self.scan_worker.category}.'
+                            if self.scan_worker.category else
+                            'Gelen taramalar için kategori seçimi kaldırıldı; kategorileri listeden verilir.')
+
+    def _scan_category_selected(self,event=None):
+        index=self.scan_category_box.current()
+        self.scan_category_box.set('Kategori ver…')
+        self.scan_category_box.selection_clear()
+        if self.busy or index<0:
+            return
+        selected=self._selected_scan_ids()
+        if not selected:
+            messagebox.showinfo('Tarama seçilmedi','Kategori vermek için tabloda bir veya daha fazla tarama seçin.',
+                                parent=self.root)
+            return
+        category=self.settings.categories[index]
+        changed=self.scan_store.set_category(selected,category)
+        self._show_category()
+        self._refresh_scan_queue()
+        self._refresh_summary()
+        self.status_var.set(f'{len(changed)} taramanın kategorisi {category} yapıldı.'+
+                            (' Kaydedilmekte olan taramalar değişmedi.' if len(changed)<len(selected) else ''))
 
     def _category_missing(self):
         """Ask for the category before a manual analysis; True while there is none."""
@@ -498,6 +546,7 @@ class ArarApp:
             for button in (self.add_btn,self.example_btn):
                 button.configure(state='disabled')
         self.category_box.configure(state='disabled' if value else 'readonly')
+        self.scan_category_box.configure(state='disabled' if value else 'readonly')
         self.scan_open_btn.configure(state=state)
         self.scan_approve_btn.configure(state=state)
         self.scan_remove_btn.configure(state=state)
@@ -658,7 +707,7 @@ class ArarApp:
         self.scan_problems={job_id:value for job_id,value in self.scan_problems.items() if job_id in self.scan_ids}
         for position,job in enumerate(jobs):
             problem=self._scan_problem(job)
-            values=(job['label'],Path(job['original']).name,labels[job['status']],
+            values=(job['label'],Path(job['original']).name,job['category'] or 'Seçilmedi',labels[job['status']],
                     self._scan_progress_text(job),self._scan_save_text(job,problem),self._scan_added_text(job['created']))
             if tree.exists(job['id']):
                 tree.item(job['id'],values=values,tags=(job['status'],))
@@ -692,9 +741,12 @@ class ArarApp:
         self.scan_arrow.configure(text='▾' if self.scans_open else '▸')
 
     def _scan_problem(self,job):
-        """Why this scan cannot be saved as is ('' when it can); review scans are cached."""
+        """Why this scan cannot be saved as is ('' when it can); page problems of review scans are cached."""
         if job['status']!='review':
             return approval_problem(job['status'],[],job['error'],grouping=self.settings.grouping)
+        return self._scan_page_problem(job) or ('' if job['category'] else CATEGORY_MISSING)
+
+    def _scan_page_problem(self,job):
         if job['id']==self.scan_job_id:  # Open scan: decisions are live in the workspace.
             return approval_problem('review',self.pages,grouping=self.settings.grouping,reviewing=True)
         if job['id'] not in self.scan_problems:
@@ -707,6 +759,8 @@ class ArarApp:
     def _scan_save_text(job,problem):
         if not problem:
             return '✓ Kaydedilebilir'
+        if problem==CATEGORY_MISSING:
+            return '⚠ Kategori seçin'
         return {'review':'⚠ Önce inceleyin','error':'⚠ Önce inceleyin','exporting':'… Kaydediliyor'}.get(
             job['status'],'… Analiz bitince')
 
@@ -722,7 +776,8 @@ class ArarApp:
         blocked=[item for item in problems if item[1]]
         if len(selected)==1:
             name,problem=problems[0]
-            name+=' • '+(jobs[selected[0]]['category'] or 'Kategorisiz')
+            if jobs[selected[0]]['category']:
+                name+=' • '+jobs[selected[0]]['category']
             self.scan_note.set(f'{name}: '+(problem if problem else
                 'Kaydedilebilir. “Seçilenleri onayla ve kaydet” ile arşive yazabilir veya önce inceleyebilirsiniz.'))
         else:
@@ -855,7 +910,8 @@ class ArarApp:
                 continue
             name=Path(job['original']).name
             pages=decode_pages(job['pages']) if job['status']=='review' else []
-            problem=approval_problem(job['status'],pages,job['error'],grouping=self.settings.grouping)
+            problem=approval_problem(job['status'],pages,job['error'],grouping=self.settings.grouping,
+                                     category=job['category'])
             if problem:
                 skipped.append(f'{name}: {problem}')
             else:
@@ -1241,7 +1297,7 @@ class ArarApp:
             return 'Analiz sürüyor; bitince kaydedilebilir.'
         if not self.pages:
             return 'Henüz sayfa yok. PDF ekleyin veya bir tarama açın.'
-        if not self.scan_job_id and not self.manual_category:
+        if not self._category():
             return 'Kategori seçilmedi. Üst bölümdeki listeden bir kategori seçin.'
         ready=self._export_pages()
         if len(ready)<len(self.pages) and not ready:
@@ -1544,7 +1600,7 @@ class ArarApp:
             return
         ready=self._export_pages()
         groups,unassigned=build_groups(ready,self.settings.grouping)
-        if not groups or unassigned or not (self.scan_job_id or self.manual_category):
+        if not groups or unassigned or not self._category():
             messagebox.showwarning('İnceleme tamamlanmadı',self._export_problem() or
                                    'Tüm sayfalar bir belgeye atanmalı ve kapak kararları tamamlanmalı.')
             return
@@ -1860,7 +1916,7 @@ class ArarApp:
             refresh_input_dirs()
             folder_tree.selection_set(selection)
         folder_category=ttk.Combobox(folder_actions,state='readonly',width=20,
-            postcommand=lambda:folder_category.configure(values=['Kategorisiz',*(name for _,name in categories)]))
+            postcommand=lambda:folder_category.configure(values=['Atamayı kaldır',*(name for _,name in categories)]))
         folder_category.set('Kategori ata…')
         folder_category.bind('<<ComboboxSelected>>',set_folder_category)
         folder_category.bind('<MouseWheel>',lambda event:'break')
@@ -1873,9 +1929,9 @@ class ArarApp:
         self.label(scanning,'Bu bilgisayardan veya ağdaki paylaşımlardan (\\\\sunucu\\klasör) istediğiniz kadar '
                    'giriş klasörü ekleyin. Numara sırasına göre Tarama_1, '
                    'Tarama_2… olarak izlenir ve arşivlenir. Alt klasörler izlenmez; mevcut PDF’ler de alınır. '
-                   'Tarayıcı renkli, çok sayfalı PDF kaydetmelidir. Bir klasöre kategori atarsanız o klasörden '
-                   'gelen taramalar bu kategoriyle kaydedilir.\n\n'
-                   'Otomatik kayıt yalnızca tüm sayfalar işlenip belgelere atandığında yapılır; diğerleri '
+                   'Tarayıcı renkli, çok sayfalı PDF kaydetmelidir. Kategori atanan klasörün taramaları '
+                   'onu, diğerleri ana ekranda seçileni alır.\n\n'
+                   'Otomatik kayıt için kategori belli ve tüm sayfalar belgelere atanmış olmalıdır; diğerleri '
                    'onayınızı bekler. Giriş ve arşiv klasörleri ayrı olmalıdır.',
                    size=9,color=MUTED,justify='left',wraplength=630).pack(anchor='w',padx=20,pady=10)
 
@@ -1943,7 +1999,7 @@ class ArarApp:
         self.label(category_tab,'Kategori, kaydedilen PDF’in adına (ör. THAEK12026124_Fatura.pdf), günün arşiv klasörü içindeki '
                    'kategori klasörüne ve kayıt bilgileri dosyalarına yazılır.\n\n'
                    'Ad değişikliği ve kaldırma yalnızca sonraki kayıtları etkiler; arşivdeki belgeler değişmez. '
-                   'Otomatik taramaların kategorisi Otomatik tarama bölümünde giriş klasörüne göre atanır.',
+                   'Otomatik taramaların kategorisi Otomatik tarama bölümünde giriş klasörüne atanır veya ana ekrandan seçilir.',
                    size=9,color=MUTED,justify='left',wraplength=630).pack(anchor='w',padx=20,pady=12)
         refresh_categories()
 
@@ -1978,9 +2034,10 @@ class ArarApp:
                        (self.settings.separator_barcode,self.settings.split_by_separator))
             rows_changed=updated.show_separators!=self.settings.show_separators
             self.settings=updated
-            # The current choice follows a renamed category and ends with a removed one.
-            self.manual_category=dict(categories).get(self.manual_category,
-                self.manual_category if self.manual_category in updated.categories else '')
+            # The current choices follow a renamed category and end with a removed one.
+            current=lambda name:dict(categories).get(name,name if name in updated.categories else '')
+            self.manual_category=current(self.manual_category)
+            self.scan_worker.category=current(self.scan_worker.category)
             self._show_category()
             dialog.destroy()
             if rows_changed:

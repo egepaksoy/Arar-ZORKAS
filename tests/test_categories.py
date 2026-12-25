@@ -13,7 +13,8 @@ from local_dependencies import activate_local_dependencies
 activate_local_dependencies()
 from pypdf import PdfWriter
 from arar.models import Settings, build_groups, check_categories
-from arar.scanning import FolderWatcher, ScanStore, ScanWorker, archive_approved, decode_pages, encode_pages
+from arar.scanning import (FolderWatcher, ScanStore, ScanWorker, approval_problem, archive_approved, decode_pages,
+                           encode_pages)
 
 
 def analyzed(page, *args, **kwargs):
@@ -36,10 +37,10 @@ class CategoryTests(unittest.TestCase):
         self.settings = Settings(auto_watch=True, input_dirs=[str(self.input)], archive_dir=str(self.folder/'archive'),
                                  input_categories={str(self.input): 'Kategori 2'})
 
-    def watch(self):
+    def watch(self, category=''):
         watcher = FolderWatcher(self.store, stable_seconds=0)
-        watcher.poll(self.settings, 0)
-        (job_id,), errors = watcher.poll(self.settings, 1)
+        watcher.poll(self.settings, 0, category=category)
+        (job_id,), errors = watcher.poll(self.settings, 1, category=category)
         self.assertEqual(errors, [])
         return job_id
 
@@ -48,11 +49,10 @@ class CategoryTests(unittest.TestCase):
         marker = json.loads((Path(archive)/'Arar_onay.json').read_text(encoding='utf-8'))
         report = json.loads((Path(archive)/'Arar_islem_raporu.json').read_text(encoding='utf-8'))
         self.assertEqual((marker['kategori'], report['belgeler'][0]['kategori']), (category, category))
-        self.assertEqual(pdf.name, f'RR-1_{category}.pdf' if category else 'RR-1.pdf')
+        self.assertEqual(pdf.name, f'RR-1_{category}.pdf')
         depth = len(Path(archive).relative_to(self.folder/'archive').parts)
-        self.assertEqual(depth, 3 if category else 2)
-        if category:
-            self.assertEqual(Path(archive).parent.name, category)
+        self.assertEqual(depth, 3)
+        self.assertEqual(Path(archive).parent.name, category)
 
     def test_names_must_be_usable_as_folder_and_file_names(self):
         check_categories(['Fatura', 'Mal Kabul', 'İrsaliye & Sevk'])
@@ -87,17 +87,42 @@ class CategoryTests(unittest.TestCase):
         self.assertEqual(self.store.get(job_id)['status'], 'done')
         self.assert_saved(self.store.get(job_id)['archive'], 'Kategori 2')
 
-    def test_approved_scan_uses_its_current_category_and_may_have_none(self):
+    def test_category_chosen_for_incoming_scans_fills_in_for_folders_without_one(self):
+        self.assertEqual(self.store.get(self.watch('Kategori 3'))['category'], 'Kategori 2')
         self.settings.input_categories = {}
-        for category in ('', 'Kategori 3'):
-            with self.subTest(category):
-                job_id = self.watch()
-                self.assertEqual(self.store.get(job_id)['category'], '')
-                pages = [analyzed(page) for page in decode_pages(self.store.get(job_id)['pages'])]
-                self.store.update(job_id, status='review', pages=encode_pages(pages), category=category)
-                archive_approved(self.store, self.store.get(job_id), build_groups(pages)[0], self.settings.archive_dir)
-                self.assert_saved(self.store.get(job_id)['archive'], category)
-                os.utime(self.source, ns=(1, 10**18))     # the next scan reuses the file name
+        for number, category in enumerate(('Kategori 3', ''), 1):
+            os.utime(self.source, ns=(1, number*10**18))     # the next scan reuses the file name
+            self.assertEqual(self.store.get(self.watch(category))['category'], category)
+
+    def test_scan_without_a_category_is_not_saved_until_it_gets_one(self):
+        self.settings.auto_save_scans, self.settings.input_categories = True, {}
+        job_id = self.watch()
+        with patch('arar.scanning.analyze_page', side_effect=analyzed):
+            ScanWorker(self.store, queue.Queue(), self.settings).analyze(self.store.get(job_id), self.settings)
+        job = self.store.get(job_id)
+        self.assertEqual(job['status'], 'review')
+        pages = decode_pages(job['pages'])
+        self.assertIn('Kategori', approval_problem('review', pages, category=''))
+        self.assertEqual(approval_problem('review', pages, category='Kategori 3'), '')
+        with self.assertRaises(ValueError):
+            archive_approved(self.store, job, build_groups(pages)[0], self.settings.archive_dir)
+        self.assertEqual(self.store.get(job_id)['status'], 'review')
+        self.assertFalse((self.folder/'archive').exists())
+
+        self.assertEqual(self.store.set_category([job_id], 'Kategori 3'), [job_id])
+        archive_approved(self.store, self.store.get(job_id), build_groups(pages)[0], self.settings.archive_dir)
+        self.assert_saved(self.store.get(job_id)['archive'], 'Kategori 3')
+        self.assertEqual(self.store.set_category([job_id], 'Kategori 1'), [])     # already saved
+
+    def test_category_changed_during_analysis_is_the_one_saved(self):
+        self.settings.auto_save_scans = True
+        job_id = self.watch()
+        def analyze(page, *args, **kwargs):
+            self.store.set_category([job_id], 'Kategori 1')
+            return analyzed(page)
+        with patch('arar.scanning.analyze_page', side_effect=analyze):
+            ScanWorker(self.store, queue.Queue(), self.settings).analyze(self.store.get(job_id), self.settings)
+        self.assert_saved(self.store.get(job_id)['archive'], 'Kategori 1')
 
     def test_queue_from_an_older_version_is_kept(self):
         job_id = self.watch()

@@ -72,7 +72,8 @@ sonuç kalitesini belirler. Tek dosyada en fazla 5000 sayfa desteklenir.
    her karakter ikinci adayından belirgin biçimde iyiyse ve barkodun üst ve alt yarısı aynı
    sonucu veriyorsa kabul edilir.
 3. **Başlık doğrulama:** Yalnızca barkodun hemen üzerindeki dar şerit (ters basılmış
-   barkodlarda altındaki) OCR ile okunur. Metin, "RECEIVING REPORT NO" ifadesine en fazla
+   barkodlarda altındaki) OCR ile okunur. Eğik taramada şeride giren barkod çizgilerinin
+   uçları okumadan önce silinir (`without_bar_tips`). Metin, "RECEIVING REPORT NO" ifadesine en fazla
    üç düzenleme mesafesindeyse ve "REPORT NO" bölümü en fazla bir düzenleme farklıysa barkod
    Receiving Report numarası sayılır. Böylece yalnızca "RECEIVING REPORT" yazan sayfa başlığı
    veya "PART NO" gibi etiketler kabul edilmez.
@@ -247,7 +248,9 @@ sahiptir; aynı parmak izi ikinci kez kuyruğa alınmaz.
 - **Geri alma:** Bir kayıt grubunda hata olursa yalnızca o grubun oluşturduğu dosyalar
   silinir; önceden var olan dosyalara dokunulmaz.
 - **Kategori:** Manuel çalışma alanında `app.manual_category`, kuyruktaki işlerde `jobs.category`
-  sütunudur (eski kuyruklara açılışta eklenir; değer `Settings.input_categories` içinden alınır).
+  sütunudur (eski kuyruklara açılışta eklenir; değer `Settings.input_categories`, yoksa ana ekrandaki seçimi
+  taşıyan `ScanWorker.category` içinden alınır). `ScanStore.set_category` kaydedilmekte olan işleri
+  değiştirmez; kategorisiz iş ne otomatik ne de onayla kaydedilir (`CATEGORY_MISSING`).
   `reserve_archive` kategori klasörünü, `exporter.document_name` dosya adını, `write_archive` ve
   `export_groups` JSON alanlarını yazar. Adlar `models.check_categories` ile denetlenir.
 - **Onay kaydı:** `Arar_onay.json` kaydın son adımıdır ve tamamlanmış bir kaydın kesinti
@@ -278,7 +281,7 @@ sahiptir; aynı parmak izi ikinci kez kuyruğa alınmaz.
 | --- | --- |
 | `test_core.py` | Ayarlar, gruplama, mühür kuralı, barkod çözme, PDF dışa aktarma, ağ engeli |
 | `test_separators.py` | Ayraç sayfası tespiti, gruplamada atlanması, kayıttan dışlanması, ilk sayfa kontrolü |
-| `test_categories.py` | Kategori adları ve ayarları, giriş klasöründen kategori, klasör/dosya adı/JSON kaydı, eski kuyruğun yükseltilmesi |
+| `test_categories.py` | Kategori adları ve ayarları, giriş klasöründen veya ana ekrandan kategori, kategorisiz taramanın bekletilmesi, klasör/dosya adı/JSON kaydı, eski kuyruğun yükseltilmesi |
 | `test_separator_split.py` | Ayraç barkodu ile tanıma, ayraca göre ayırma, PDF'ler arası birleşme, otomatik kayıt |
 | `test_cover_continuation.py` | Kapak devamı kuralı: koşulları, art arda kapaklar, gruplama, tarama kuyruğunda otomatik kayıt |
 | `test_duplicate_covers.py` | Aynı barkodlu ikinci kapak kuralı: sor/kaldır/tut, gruplama, kayıttan dışlama, tarama kuyruğu |

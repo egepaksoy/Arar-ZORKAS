@@ -5,7 +5,7 @@
 | | |
 | --- | --- |
 | **Ürün** | Arar |
-| **Sürüm** | 1.3.1 |
+| **Sürüm** | 1.4 |
 | **Geliştiren** | ZORKAS A.Ş. |
 | **Platform** | Windows 10 / 11 (x64) |
 | **Arayüz dili** | Türkçe |
@@ -49,7 +49,7 @@ farklı kaynak dosyaları kendiliğinden birleştirmez ve mevcut dosyaların üz
 
 **İş akışı**
 - Elle PDF ekleme veya bir ya da daha fazla giriş klasörünün otomatik izlenmesi
-- Taramadan önce kategori seçimi; kategoriler ayarlardan düzenlenir ve giriş klasörlerine atanabilir
+- Elle ve otomatik taramalarda kategori seçimi; kategoriler ayarlardan düzenlenir ve giriş klasörlerine atanabilir
 - Arka planda, birden fazla sayfayı aynı anda işleyen analiz; analiz sürerken tamamlanan sayfaları inceleyip karar verme
 - Sayfa önizlemesi, yakınlaştırma ve tespit edilen barkod/mühür kutularının gösterimi
 - İki gruplama kuralı: her kapakta yeni belge veya art arda kapaklara ortak devam sayfaları

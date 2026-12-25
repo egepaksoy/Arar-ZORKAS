@@ -4,6 +4,7 @@ import os
 import re
 import threading
 
+import cv2
 import numpy as np
 from PIL import Image
 from tesserocr import OEM, PSM, PyTessBaseAPI
@@ -69,6 +70,27 @@ def heading_distance(text):
     if _infix_distance(text, pattern[-8:]) > 1:
         return len(pattern)
     return _infix_distance(text, pattern)
+
+
+def without_bar_tips(gray):
+    """The upright strip above a barcode without the bar ends along its bottom edge.
+
+    A slightly tilted scan leaves the tips of the bars in the strip, and
+    Tesseract then misreads the whole heading. Bar tips are the solid shapes
+    touching the bottom edge; letters touching it are mostly open and stay.
+    """
+    if gray.size == 0 or int(gray.max())-int(gray.min()) < 40:
+        return gray
+    dark = (gray < (int(gray.min())+int(gray.max()))/2).astype(np.uint8)
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(dark)
+    touching = np.setdiff1d(labels[-1], 0)
+    _, _, w, h, area = stats[touching].T
+    tips = touching[area >= .6*w*h]
+    if not len(tips):
+        return gray
+    # One pixel more, for the grey rim of each bar.
+    mask = cv2.dilate(np.isin(labels, tips).astype(np.uint8), np.ones((3, 3), np.uint8))
+    return np.where(mask > 0, np.uint8(np.percentile(gray, 90)), gray)
 
 
 def strip_heading(gray):

@@ -110,7 +110,7 @@ class CoverContinuationScanTests(unittest.TestCase):
             with source.open('wb') as handle:
                 writer.write(handle)
             stat = source.stat()
-            job_id = store.enqueue(source, 'Tarama_1', (stat.st_size, stat.st_mtime_ns))
+            job_id = store.enqueue(source, 'Tarama_1', (stat.st_size, stat.st_mtime_ns), 'Fatura')
 
             def analyze(result, *args, **kwargs):
                 # Page 2 repeats the cover's barcode without a stamp: on its own it needs review.
@@ -126,7 +126,7 @@ class CoverContinuationScanTests(unittest.TestCase):
             job = store.get(job_id)
             self.assertEqual(job['status'], 'done')
             saved = list(Path(job['archive']).glob('*.pdf'))
-            self.assertEqual([path.name for path in saved], ['RR-1.pdf'])
+            self.assertEqual([path.name for path in saved], ['RR-1_Fatura.pdf'])
             self.assertEqual(len(PdfReader(saved[0]).pages), 3)
 
 
