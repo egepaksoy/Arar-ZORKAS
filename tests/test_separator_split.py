@@ -178,14 +178,15 @@ class SplitEndToEndTests(unittest.TestCase):
             source = save_pdf(folder/'scan.pdf', sheet(text='bir'), sheet('AYRAC-001'), report('RR-7'), report('RR-7'))
             store = ScanStore(folder/'queue')
             stat = source.stat()
-            job_id = store.enqueue(source, 'Tarama_1', (stat.st_size, stat.st_mtime_ns))
+            job_id = store.enqueue(source, 'Tarama_1', (stat.st_size, stat.st_mtime_ns), 'Fatura')
             settings = Settings(separator_barcode='AYRAC', split_by_separator=True, auto_save_scans=True,
                                 archive_dir=str(folder/'archive'))
             worker = ScanWorker(store, queue.Queue(), settings)
             worker.analyze(store.get(job_id), settings)
             job = store.get(job_id)
             self.assertEqual(job['status'], 'done')
-            self.assertEqual(sorted(p.name for p in Path(job['archive']).glob('*.pdf')), ['Belge_001.pdf', 'RR-7.pdf'])
+            self.assertEqual(sorted(p.name for p in Path(job['archive']).glob('*.pdf')),
+                             ['Belge_001_Fatura.pdf', 'RR-7_Fatura.pdf'])
 
 
 if __name__ == '__main__':

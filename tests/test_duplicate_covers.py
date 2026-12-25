@@ -123,7 +123,7 @@ class DuplicateScanTests(unittest.TestCase):
         with source.open('wb') as handle:
             writer.write(handle)
         stat = source.stat()
-        self.job_id = self.store.enqueue(source, 'Tarama_1', (stat.st_size, stat.st_mtime_ns))
+        self.job_id = self.store.enqueue(source, 'Tarama_1', (stat.st_size, stat.st_mtime_ns), 'Fatura')
 
     def tearDown(self):
         self.temp.cleanup()
@@ -156,7 +156,7 @@ class DuplicateScanTests(unittest.TestCase):
         job = self.run_worker(action)
         self.assertEqual(job['status'], 'done')
         saved = list(Path(job['archive']).glob('*.pdf'))
-        self.assertEqual([path.name for path in saved], ['RR-1.pdf'])
+        self.assertEqual([path.name for path in saved], ['RR-1_Fatura.pdf'])
         self.assertEqual(len(PdfReader(saved[0]).pages), count)
 
     def test_automatic_remove_saves_without_the_cancelled_page(self):

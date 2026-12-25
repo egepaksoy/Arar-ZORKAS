@@ -36,7 +36,7 @@ class ScanTests(unittest.TestCase):
 
     def enqueue(self):
         stat=self.source.stat()
-        return self.store.enqueue(self.source,'Tarama_1',(stat.st_size,stat.st_mtime_ns))
+        return self.store.enqueue(self.source,'Tarama_1',(stat.st_size,stat.st_mtime_ns),'Fatura')
 
     def test_file_stability_disabled_switch_and_persistent_duplicate_detection(self):
         self.assertEqual(self.watcher.poll(self.settings,now=0)[0],[])
@@ -123,7 +123,7 @@ class ScanTests(unittest.TestCase):
             worker.analyze(self.store.get(job_id),self.settings)
         job=self.store.get(job_id)
         self.assertEqual(job['status'],'done')
-        self.assertTrue((Path(job['archive'])/'REPORT.pdf').exists())
+        self.assertTrue((Path(job['archive'])/'REPORT_Fatura.pdf').exists())
         import json
         marker=json.loads((Path(job['archive'])/'Arar_onay.json').read_text(encoding='utf-8'))
         self.assertEqual(marker['kayit_turu'],'otomatik')

@@ -96,6 +96,16 @@ class ScanStore:
             db.execute('UPDATE jobs SET '+','.join(name+'=?' for name in fields)+' WHERE id=?',
                        [*fields.values(),job_id])
 
+    def set_category(self,job_ids,category):
+        """Give scans a category; returns those changed. Scans being saved keep the one they have."""
+        changed=[]
+        with closing(self.connect()) as db,db:
+            for job_id in job_ids:
+                if db.execute("UPDATE jobs SET category=? WHERE id=? AND status IN ('queued','analyzing','review','error')",
+                              (category,job_id)).rowcount:
+                    changed.append(job_id)
+        return changed
+
     def transition(self,job_id,expected,status,**fields):
         if not set(fields)<={'pages','error','archive'}:
             raise ValueError('Geçersiz işlem güncellemesi.')
@@ -189,7 +199,8 @@ class FolderWatcher:
         self.stable_seconds=stable_seconds
         self.observed={}
 
-    def poll(self,settings,now=None):
+    def poll(self,settings,now=None,category=''):
+        """Queue finished PDFs. category: given to scans from folders without one of their own."""
         now=time.monotonic() if now is None else now
         if not settings.auto_watch:
             self.observed.clear()
@@ -224,7 +235,8 @@ class FolderWatcher:
                             continue
                         if now-previous[1]<self.stable_seconds or not stat.st_size:
                             continue
-                        job_id=self.store.enqueue(source,label,signature,settings.input_categories.get(value,''))
+                        job_id=self.store.enqueue(source,label,signature,
+                                                  settings.input_categories.get(value,category))
                         if job_id:
                             found.append(job_id)
                             known.add(fingerprint)
@@ -244,6 +256,7 @@ class ScanWorker:
         self.store,self.events,self.settings=store,events,settings
         self.stop=threading.Event()
         self.watcher=FolderWatcher(store)
+        self.category=''   # chosen on the main screen for incoming scans
         self.thread=None
 
     def start(self):
@@ -255,7 +268,7 @@ class ScanWorker:
         while not self.stop.is_set():
             settings=self.settings
             try:
-                found,errors=self.watcher.poll(settings)
+                found,errors=self.watcher.poll(settings,category=self.category)
                 if found:
                     self.events.put(('scan_queue',))
                 self.events.put(('watch_status',errors[0] if errors else ''))
@@ -297,7 +310,8 @@ class ScanWorker:
             if self.interrupted(job):
                 return
             groups,unassigned=build_groups(pages,settings.grouping)
-            if settings.auto_save_scans and groups and not unassigned and not any(page.first_page_error for page in pages):
+            if (settings.auto_save_scans and groups and not unassigned and not any(page.first_page_error for page in pages)
+                    and self.store.get(job['id'])['category']):
                 self.auto_archive(job,pages,groups,settings)
                 return
             if not self.store.transition(job['id'],('analyzing',),'review',pages=encode_pages(pages)):
@@ -324,6 +338,7 @@ class ScanWorker:
             self.interrupted(job)
             return
         self.events.put(('scan_queue',))
+        job=self.store.get(job['id'])   # the category may have changed during the analysis
         folder=None
         try:
             settings.validate_scan_paths()
@@ -377,9 +392,13 @@ def write_archive(groups,folder,job_id,original='',*,automatic=False,category=''
         raise
 
 
-def approval_problem(status,pages,error='',*,grouping='shared',reviewing=False):
+CATEGORY_MISSING='Kategori seçilmedi. Taramayı listede seçip “Kategori ver…” listesinden kategorisini belirleyin.'
+
+
+def approval_problem(status,pages,error='',*,grouping='shared',reviewing=False,category=None):
     """Why a scan cannot be saved as is; '' when it can.
 
+    category: the scan's category; '' (none chosen) is a problem, None is not checked.
     reviewing: the pages are already open in the workspace, so the advice
     points at the right-hand panel instead of at opening the scan.
     """
@@ -425,7 +444,7 @@ def approval_problem(status,pages,error='',*,grouping='shared',reviewing=False):
         return 'Ayraçlardan başka kaydedilecek sayfa yok.'
     if not groups:
         return 'Kapak sayfası bulunamadı. '+('Bir sayfayı kapak olarak işaretleyin.' if reviewing else 'Taramayı inceleyin.')
-    return ''
+    return CATEGORY_MISSING if category=='' else ''
 
 
 def archive_approved(store,job,groups,archive_root):
@@ -434,6 +453,8 @@ def archive_approved(store,job,groups,archive_root):
     Mirrors the single-scan approval: a finished on-disk commit is never
     treated as pending again, and a failed write returns the scan to review.
     """
+    if not job['category']:
+        raise ValueError(CATEGORY_MISSING)
     folder=reserve_archive(archive_root,job['label'],category=job['category'])
     if not store.transition(job['id'],('review',),'exporting',archive=str(folder)):
         folder.rmdir()
