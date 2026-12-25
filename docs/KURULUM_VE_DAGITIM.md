@@ -32,7 +32,8 @@ açıklar. Tüm adımlar hedef bilgisayarda internet bağlantısı olmadan uygul
 
 ### 2.1 Paket içeriği
 
-`dist/Arar-Setup-win-x64.exe` tek dosyalık bir kurulum paketidir ve şunları içerir:
+`dist/Arar-Setup-v<sürüm>-win-x64.exe` (ör. `Arar-Setup-v1.5-win-x64.exe`) tek dosyalık bir
+kurulum paketidir ve şunları içerir:
 
 - CPython 3.12 çalışma ortamı, standart kütüphane ve Tcl/Tk
 - `libs/` altındaki tüm üçüncü taraf paketler ve yerel (native) dosyalar
@@ -42,11 +43,11 @@ açıklar. Tüm adımlar hedef bilgisayarda internet bağlantısı olmadan uygul
 Yanındaki `.sha256` dosyası dağıtım kopyasının bütünlüğünü doğrulamak içindir:
 
 ```powershell
-Get-FileHash .\Arar-Setup-win-x64.exe -Algorithm SHA256
+Get-FileHash .\Arar-Setup-v*-win-x64.exe -Algorithm SHA256
 ```
 
-Çıkan değer `.sha256` dosyasındaki değerle aynı olmalıdır. Dosya adı sürüm içermez;
-kurulu sürüm Windows "Yüklü uygulamalar" listesinde ve `installed_files.json` dosyasında
+Çıkan değer `.sha256` dosyasındaki değerle aynı olmalıdır. Paketin sürümü
+dosya adındadır; kurulu sürüm Windows "Yüklü uygulamalar" listesinde ve `installed_files.json` dosyasında
 görünür.
 
 ### 2.2 Kurulum
@@ -204,11 +205,12 @@ Betik:
    engelini doğrular.
 4. `packaging/Setup.cs` dosyasını derleyerek tek dosyalık EXE üretir.
 5. EXE içinden yükü yeniden çıkarıp aynı doğrulamaları tekrarlar.
-6. `dist/` altına EXE ve `.sha256` dosyasını yazar.
+6. `dist/` altına EXE ve `.sha256` dosyasını yazar, önceki sürümün kurulum dosyalarını oradan
+   kaldırır (eski sürümler Git geçmişinde kalır).
 
 Sürüm numarası varsayılan olarak `arar/__init__.py` içindeki `__version__` değerinden
 alınır; `--version` ile değiştirilebilir. Derleme paket indirmez; yalnızca yerel dosyaları
-kullanır. Çıktı `dist/Arar-Setup-win-x64.exe` ve `.sha256` özetidir.
+kullanır. Çıktı `dist/Arar-Setup-v<sürüm>-win-x64.exe` ve `.sha256` özetidir.
 
 ### 5.2 Linux
 
@@ -222,15 +224,15 @@ python3 packaging/build_unix.py --wheelhouse /yerel/wheelhouse
 
 Derleme `--no-index` ile çalışır. Standart kütüphane, Tcl/Tk, gerekli paylaşılan
 kütüphaneler ve lisans metinleri pakete alınır; paket açılışı, kurulum, güncelleme ve
-kaldırma akışları doğrulanır. Çıktı `dist/Arar-Setup-linux-x64.run` dosyası ve `.sha256`
+kaldırma akışları doğrulanır. Çıktı `dist/Arar-Setup-v<sürüm>-linux-x64.run` dosyası ve `.sha256`
 özetidir. Paketin gerektirdiği en düşük glibc sürümü derleme yapılan sistemin sürümüdür ve
 kurulum sırasında denetlenir.
 
 Linux paketinin hedefte kullanımı:
 
 ```sh
-sh Arar-Setup-linux-x64.run
-sh Arar-Setup-linux-x64.run --prefix "$HOME/Uygulamalar/Arar" --no-shortcuts
+sh Arar-Setup-v1.5-linux-x64.run
+sh Arar-Setup-v1.5-linux-x64.run --prefix "$HOME/Uygulamalar/Arar" --no-shortcuts
 ```
 
 Varsayılan kurulum konumu `~/.local/share/arar/` (veya `$XDG_DATA_HOME/arar`) olup uygulama

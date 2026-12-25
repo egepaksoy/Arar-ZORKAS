@@ -135,7 +135,7 @@ def main():
                     info.mode=0o755 if path==runtime/'bin/python3' else 0o644
                     with path.open('rb') as handle:
                         tar.addfile(info,handle)
-        output=dist/'Arar-Setup-linux-x64.run'
+        output=dist/f'Arar-Setup-v{args.version}-linux-x64.run'
         with output.open('wb') as destination:
             header=(ROOT/'packaging/installer_unix.sh').read_text(encoding='utf-8').replace('@ARAR_MIN_GLIBC@',version)
             destination.write(header.encode('utf-8'))

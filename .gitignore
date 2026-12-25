@@ -28,8 +28,8 @@ Arar_islem_raporu*.json
 /wheelhouse/
 # Only the current Windows installer and its checksum are committed.
 /dist/*
-!/dist/Arar-Setup-win-x64.exe
-!/dist/Arar-Setup-win-x64.exe.sha256
+!/dist/Arar-Setup-v*-win-x64.exe
+!/dist/Arar-Setup-v*-win-x64.exe.sha256
 /.libs-stage-*/
 /libs.backup-*/
 

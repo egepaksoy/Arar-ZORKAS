@@ -150,7 +150,7 @@ print('bundled_runtime_ok')
             for path in sorted(stage.rglob('*')):
                 if path.is_file():
                     archive.write(path,path.relative_to(stage).as_posix())
-        executable=dist/'Arar-Setup-win-x64.exe'
+        executable=dist/f'Arar-Setup-v{args.version}-win-x64.exe'
         subprocess.run([str(compiler),'/nologo','/codepage:65001','/target:winexe','/platform:x64','/optimize+',
                         '/reference:System.Windows.Forms.dll','/reference:System.Drawing.dll',
                         '/reference:System.IO.Compression.dll','/reference:System.IO.Compression.FileSystem.dll',
@@ -169,6 +169,11 @@ print('bundled_runtime_ok')
                        cwd=extracted/'app',check=True)
         digest=hashlib.sha256(executable.read_bytes()).hexdigest()
         (dist/(executable.name+'.sha256')).write_text(digest+'  '+executable.name+'\n',encoding='ascii',newline='\n')
+        # Only the current installer stays in dist/; earlier ones are in the Git history.
+        for old in dist.glob('Arar-Setup-*win-x64.exe*'):
+            if old.name not in (executable.name,executable.name+'.sha256'):
+                old.unlink()
+                print('Removed the previous installer:',old.name)
         print(str(executable))
         print(f'{executable.stat().st_size/1024/1024:.1f} MiB | SHA256 {digest}')
 

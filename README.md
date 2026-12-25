@@ -122,10 +122,10 @@ Kurulum paketi Python çalışma ortamını, Tkinter'ı, tüm kütüphaneleri ve
 
 ### Kurulum paketi ile (önerilen)
 
-1. `dist/Arar-Setup-win-x64.exe` dosyasını hedef bilgisayara kopyalayın.
+1. `dist/` klasöründeki `Arar-Setup-v<sürüm>-win-x64.exe` dosyasını hedef bilgisayara kopyalayın.
 2. İsterseniz bütünlüğü yanındaki `.sha256` dosyasıyla doğrulayın:
    ```powershell
-   Get-FileHash .\Arar-Setup-win-x64.exe -Algorithm SHA256
+   Get-FileHash .\Arar-Setup-v*-win-x64.exe -Algorithm SHA256
    ```
 3. Kurulum dosyasını çalıştırıp **Kur** düğmesine basın.
 4. Arar'ı Başlat menüsünden veya masaüstü kısayolundan açın.

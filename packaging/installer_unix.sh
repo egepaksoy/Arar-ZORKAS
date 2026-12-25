@@ -22,7 +22,7 @@ if ! awk -v actual="$version" -v minimum="$minimum" 'BEGIN {
     exit 1
 fi
 if [ "${1:-}" = --extract ]; then
-    [ "$#" = 2 ] || { printf '%s\n' 'Kullanım: sh Arar-Setup-linux-x64.run --extract BOŞ_KLASÖR' >&2; exit 1; }
+    [ "$#" = 2 ] || { printf '%s\n' "Kullanım: sh ${0##*/} --extract BOŞ_KLASÖR" >&2; exit 1; }
     mkdir -p -- "$2"
     [ -z "$(ls -A -- "$2")" ] || { printf '%s\n' 'Çıkarma klasörü boş olmalıdır.' >&2; exit 1; }
     destination=$(CDPATH= cd -- "$2" && pwd)
