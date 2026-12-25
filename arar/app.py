@@ -15,9 +15,10 @@ from tkinter import ttk, filedialog, messagebox
 from PIL import Image, ImageTk
 from . import __version__
 from .models import (COVER_STATES, SKIPPED_STATES, Settings, check_categories, apply_cover_continuation_rule, apply_duplicate_rule,
-                     apply_stamp_rule, build_groups, opens_pdf, previous_page)
+                     apply_stamp_rule, build_groups, previous_page)
 from .detection import analyze_page, list_pages, render_page
 from .offline import local_path
+from .parallel import PageReader, shutdown
 from .scanning import (ScanStore, ScanWorker, approval_problem, archive_approved, archive_committed, decode_pages,
                        encode_pages, reserve_archive, write_archive)
 
@@ -1316,54 +1317,54 @@ class ArarApp:
                 filled=page.effective_state!='separator' and (filled or page.effective_state!='cancelled')
             previous=next((p for p in reversed(snapshot[:start]) if p.effective_state not in SKIPPED_STATES),None)
             paused=None
-            for i,page in enumerate(snapshot[start:],start):
-                if self.cancel.is_set():
-                    break
-                try:
-                    analyze_page(page,self.cancel,stamp_threshold=stamp_threshold,
-                                 scan_stamp_threshold=scan_stamp_threshold,
-                                 review_missing_stamp=review_missing_stamp,
-                                 faint_blue_as_blue=faint_blue_as_blue,
-                                 first_page=opens_pdf(snapshot,i),
-                                 separator_barcode=separator_barcode,split=split)
-                except Exception as exc:
-                    page.state,page.reason='review','Sayfa işlenemedi: '+str(exc)
-                    page.split=separator_barcode if split else ''
-                if self.cancel.is_set():
-                    break
-                if split:
+            with PageReader(snapshot,analyze_page,self.cancel,start,stamp_threshold=stamp_threshold,
+                            scan_stamp_threshold=scan_stamp_threshold,
+                            review_missing_stamp=review_missing_stamp,
+                            faint_blue_as_blue=faint_blue_as_blue,
+                            separator_barcode=separator_barcode,split=split) as reader:
+                for i,page in enumerate(snapshot[start:],start):
+                    if self.cancel.is_set():
+                        break
+                    try:
+                        reader.read(i)
+                    except Exception as exc:
+                        page.state,page.reason='review','Sayfa işlenemedi: '+str(exc)
+                        page.split=separator_barcode if split else ''
+                    if self.cancel.is_set():
+                        break
+                    if split:
+                        self.events.put(('page',i,page))
+                        state=page.effective_state
+                        if pause_setting and i+1<len(snapshot) and (state=='review' or state=='separator' and filled):
+                            paused=i
+                            break
+                        filled=state!='separator' and (filled or state!='cancelled')
+                        continue
+                    apply_stamp_rule(page,review_mixed,review_plain)
+                    apply_cover_continuation_rule(snapshot,i)
+                    ask=apply_duplicate_rule(snapshot,i,duplicate_action)
                     self.events.put(('page',i,page))
-                    state=page.effective_state
-                    if pause_setting and i+1<len(snapshot) and (state=='review' or state=='separator' and filled):
+                    if page.first_page_error:
+                        self.cancel.set()
+                        break
+                    if ask:
+                        # A second cover of the same Receiving Report: wait for the
+                        # user's choice, which also decides the pages after it.
                         paused=i
                         break
-                    filled=state!='separator' and (filled or state!='cancelled')
-                    continue
-                apply_stamp_rule(page,review_mixed,review_plain)
-                apply_cover_continuation_rule(snapshot,i)
-                ask=apply_duplicate_rule(snapshot,i,duplicate_action)
-                self.events.put(('page',i,page))
-                if page.first_page_error:
-                    self.cancel.set()
-                    break
-                if ask:
-                    # A second cover of the same Receiving Report: wait for the
-                    # user's choice, which also decides the pages after it.
-                    paused=i
-                    break
-                # Stop at a page that may start a new document: a cover right after a
-                # following page of the same PDF, or a page needing review. The user
-                # can then save and handle (staple) the finished documents.
-                state=page.effective_state
-                if state in SKIPPED_STATES:
-                    continue  # passed over: neither a document boundary nor a following page
-                new_cover=(previous is not None and previous.source==page.source
-                           and previous.effective_state=='attachment' and state=='cover')
-                if pause_setting and i+1<len(snapshot) and (new_cover or state=='review'
-                                                             or (state=='cover' and not page.number)):
-                    paused=i
-                    break
-                previous=page
+                    # Stop at a page that may start a new document: a cover right after a
+                    # following page of the same PDF, or a page needing review. The user
+                    # can then save and handle (staple) the finished documents.
+                    state=page.effective_state
+                    if state in SKIPPED_STATES:
+                        continue  # passed over: neither a document boundary nor a following page
+                    new_cover=(previous is not None and previous.source==page.source
+                               and previous.effective_state=='attachment' and state=='cover')
+                    if pause_setting and i+1<len(snapshot) and (new_cover or state=='review'
+                                                                 or (state=='cover' and not page.number)):
+                        paused=i
+                        break
+                    previous=page
             self.events.put(('analysis_done',self.cancel.is_set() or paused is not None,paused))
         threading.Thread(target=work,daemon=True).start()
 
@@ -2176,6 +2177,7 @@ class ArarApp:
             if timer:
                 self.root.after_cancel(timer)
         self.root.destroy()
+        shutdown()
 
 
 def main():

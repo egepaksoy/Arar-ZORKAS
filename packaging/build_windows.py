@@ -109,11 +109,12 @@ def main():
 activate_local_dependencies()
 from arar.offline import install_network_guard
 install_network_guard()
-import tkinter as tk, sqlite3, tempfile
+import tkinter as tk, sqlite3, tempfile, threading
 from pathlib import Path
 from pypdf import PdfWriter
 from arar.detection import list_pages, render_page, analyze_page
 from arar.app import ArarApp
+from arar import parallel
 from arar.report_ocr import strip_heading
 from PIL import Image
 import numpy as np
@@ -128,6 +129,15 @@ with tempfile.TemporaryDirectory() as folder:
     assert len(list_pages(source))==1
     assert render_page(source,0)[0].width>0
     assert not analyze_page(list_pages(source)[0]).barcode
+    # Helper processes must start from the bundled runtime as well.
+    for _ in range(5): writer.add_blank_page(width=100,height=100)
+    with source.open('wb') as handle: writer.write(handle)
+    parallel.worker_count=lambda:2
+    pages=list_pages(source)
+    with parallel.PageReader(pages,analyze_page,threading.Event()) as reader:
+        for i in range(len(pages)): reader.read(i)
+        assert reader.parallel and all(page.state!='pending' for page in pages)
+    parallel.shutdown()
 with sqlite3.connect(':memory:') as db: db.execute('SELECT 1')
 print('bundled_runtime_ok')
 '''

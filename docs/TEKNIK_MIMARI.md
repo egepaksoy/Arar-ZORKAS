@@ -27,6 +27,7 @@ main.py
  └─ arar/app.py                Tkinter arayüzü, olay döngüsü, iş parçacığı koordinasyonu
      ├─ arar/scanning.py       klasör izleme, SQLite kuyruk, arka plan analizi, arşivleme
      │   └─ arar/exporter.py   kayıpsız PDF yazımı, işlem raporu
+     ├─ arar/parallel.py       birden fazla sayfanın aynı anda analizi (yardımcı işlemler)
      ├─ arar/detection.py      sayfa görüntüleme ve sayfa kararı
      │   ├─ arar/separators.py renkli ayraç sayfası tespiti
      │   ├─ arar/barcodes.py   barkod bölgesi bulma, Code 39 / Code 128 çözme
@@ -39,6 +40,7 @@ main.py
 | --- | --- |
 | `app.py` | Ana pencere, ayarlar penceresi, önizleme, kullanıcı kararları; arka plan işlerinden gelen olayları kuyruk üzerinden işler. |
 | `detection.py` | PDF sayfasını analiz çözünürlüğünde görüntüler, barkod/başlık/mühür bulgularını birleştirir ve sayfa durumunu belirler. |
+| `parallel.py` | `PageReader`: sayfaları yardımcı işlemlerde önceden okur, sonuçları sayfa sırasıyla verir. |
 | `separators.py` | Yazı içermeyen renkli ayraç sayfalarını kâğıt rengi ve mürekkep dağılımından tanır. |
 | `barcodes.py` | Dikey çubuk yoğunluğuna dayalı bölge bulma; çalışma uzunluğu (run-length) analiziyle Code 39 ve Code 128 çözme, Code 128 sağlama toplamı doğrulaması. |
 | `report_ocr.py` | Barkodun yanındaki dar metin şeridini Tesseract LSTM ile okur ve "RECEIVING REPORT NO" başlığına benzerliğini ölçer. |
@@ -195,6 +197,18 @@ hesaplamaları kilit dışında, bağımsız görüntü kopyalarında yürütül
 iş parçacığı için bir kez yüklenir. İptal işlemleri `threading.Event` ile her aşamada
 denetlenir.
 
+Dört veya daha fazla sayfalık analizlerde sayfalar **yardımcı işlemlerde** (process) aynı anda
+okunur (`parallel.PageReader`). İşlem sayısı mantıksal çekirdeklerin yarısıdır, en fazla 4'tür;
+tek işlem düşen bilgisayarlarda analiz uygulamanın içinde yapılır.
+
+- Yalnızca sayfanın okunması paraleldir. Mühür, kapak devamı, ikinci kapak ve durma kuralları
+  sonuçlar üzerinde sayfa sırasıyla uygulanır; sonuç tek tek analizle aynıdır.
+- İlk sayfa kontrolü önceki ayraçlara bağlıdır. Tahmin tutmazsa yalnızca o sayfa yeniden okunur.
+- Tarama durursa önceden okunmuş sayfalar bırakılır, devam edildiğinde yeniden okunur.
+- Yardımcı işlemler başlatılamaz veya çökerse kalan sayfalar uygulamanın içinde okunur.
+- İlk analizde başlar, uygulama kapanınca veya çökünce sona ererler; düşük öncelikle çalışır ve
+  her biri yaklaşık 100 MB bellek kullanır.
+
 ## 5. Kalıcılık
 
 | Veri | Konum | Biçim |
@@ -254,7 +268,8 @@ sahiptir; aynı parmak izi ikinci kez kuyruğa alınmaz.
 - `Yardım` düğmesi yalnızca `https://zorkas.com` adresini varsayılan tarayıcıya iletir; hiçbir
   belge veya kullanım bilgisi gönderilmez. Bağlantıyı Arar değil, tarayıcı açar.
 - `local_dependencies` paketlerin yalnızca `libs/` içinden yüklenmesini zorunlu kılar.
-- Uygulama dış komut çalıştırmaz, harici süreç başlatmaz ve kullanıcı verisini uygulama
+- Uygulama dış komut veya başka program çalıştırmaz. Sayfa analizi için yalnızca kendi Python
+  yorumlayıcısını yardımcı işlem olarak başlatır; ağ engeli bu işlemlerde de geçerlidir. Kullanıcı verisini uygulama
   klasörü ile kullanıcının seçtiği arşiv klasörü dışına yazmaz.
 
 ## 8. Test kapsamı
@@ -269,6 +284,7 @@ sahiptir; aynı parmak izi ikinci kez kuyruğa alınmaz.
 | `test_duplicate_covers.py` | Aynı barkodlu ikinci kapak kuralı: sor/kaldır/tut, gruplama, kayıttan dışlama, tarama kuyruğu |
 | `test_report_ocr.py` | Başlık OCR'ı ve benzer başlıkların reddi |
 | `test_stamps.py` | Mühür tespiti ve renk sınıflandırması |
+| `test_parallel.py` | Paralel analizin tek tek analizle aynı sonucu vermesi, hata, çökme, iptal ve ağ engeli |
 | `test_scanning.py` | Klasör izleme, kuyruk durumları, kurtarma ve arşivleme |
 | `test_preview_concurrency.py` | Önizlemenin analizden bağımsız çalışması |
 | `test_dependencies.py` | `libs/` yalıtımı ve hazırlık betiği |

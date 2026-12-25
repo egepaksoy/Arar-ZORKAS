@@ -15,8 +15,9 @@ import uuid
 from .detection import analyze_page, list_pages
 from .exporter import export_groups, safe_filename
 from .models import (Evidence, PageResult, ROOT, apply_cover_continuation_rule, apply_duplicate_rule, apply_stamp_rule,
-                     build_groups, opens_pdf)
+                     build_groups)
 from .offline import local_path
+from .parallel import PageReader
 
 
 def encode_pages(pages):
@@ -275,25 +276,25 @@ class ScanWorker:
         self.events.put(('scan_queue',))
         pages=decode_pages(job['pages'])
         try:
-            for number,page in enumerate(pages):
-                if self.interrupted(job):
-                    return
-                self.events.put(('scan_progress',job['id'],number,len(pages)))
-                analyze_page(page,self.stop,stamp_threshold=settings.stamp_threshold/100,
-                             scan_stamp_threshold=settings.scan_stamp_threshold/100,
-                             review_missing_stamp=settings.review_missing_stamp,
-                             faint_blue_as_blue=settings.faint_blue_as_blue,
-                             first_page=opens_pdf(pages,number),
-                             separator_barcode=settings.separator_barcode,split=settings.split_by_separator)
-                if self.interrupted(job):
-                    return
-                if page.split:
-                    continue  # cover, stamp and duplicate rules do not apply
-                apply_stamp_rule(page,settings.review_mixed_stamp,settings.review_plain_stamp)
-                apply_cover_continuation_rule(pages,number)
-                apply_duplicate_rule(pages,number,settings.duplicate_cover)
-                if page.first_page_error:
-                    break
+            with PageReader(pages,analyze_page,self.stop,stamp_threshold=settings.stamp_threshold/100,
+                            scan_stamp_threshold=settings.scan_stamp_threshold/100,
+                            review_missing_stamp=settings.review_missing_stamp,
+                            faint_blue_as_blue=settings.faint_blue_as_blue,
+                            separator_barcode=settings.separator_barcode,split=settings.split_by_separator) as reader:
+                for number,page in enumerate(pages):
+                    if self.interrupted(job):
+                        return
+                    self.events.put(('scan_progress',job['id'],number,len(pages)))
+                    reader.read(number)
+                    if self.interrupted(job):
+                        return
+                    if page.split:
+                        continue  # cover, stamp and duplicate rules do not apply
+                    apply_stamp_rule(page,settings.review_mixed_stamp,settings.review_plain_stamp)
+                    apply_cover_continuation_rule(pages,number)
+                    apply_duplicate_rule(pages,number,settings.duplicate_cover)
+                    if page.first_page_error:
+                        break
             if self.interrupted(job):
                 return
             groups,unassigned=build_groups(pages,settings.grouping)

@@ -50,7 +50,7 @@ farklı kaynak dosyaları kendiliğinden birleştirmez ve mevcut dosyaların üz
 **İş akışı**
 - Elle PDF ekleme veya bir ya da daha fazla giriş klasörünün otomatik izlenmesi
 - Taramadan önce kategori seçimi; kategoriler ayarlardan düzenlenir ve giriş klasörlerine atanabilir
-- Arka planda sıralı analiz; analiz sürerken tamamlanan sayfaları inceleyip karar verme
+- Arka planda, birden fazla sayfayı aynı anda işleyen analiz; analiz sürerken tamamlanan sayfaları inceleyip karar verme
 - Sayfa önizlemesi, yakınlaştırma ve tespit edilen barkod/mühür kutularının gösterimi
 - İki gruplama kuralı: her kapakta yeni belge veya art arda kapaklara ortak devam sayfaları
 - Belgeler arasında tarama durdurma ve tamamlanan belgeleri kısmi kaydetme
@@ -163,6 +163,7 @@ Arar/
 ├── arar/
 │   ├── app.py               Masaüstü arayüzü ve arka plan işlem koordinasyonu
 │   ├── detection.py         Sayfa analizi ve kapak/devam/inceleme kararı
+│   ├── parallel.py          Birden fazla sayfanın aynı anda analizi
 │   ├── barcodes.py          Barkod bölgesi bulma, Code 39 ve Code 128 çözücü
 │   ├── report_ocr.py        "RECEIVING REPORT NO" başlığının yerel OCR ile okunması
 │   ├── stamps.py            Yuvarlak mühür tespiti ve renk sınıflandırması

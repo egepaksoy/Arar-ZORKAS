@@ -75,7 +75,8 @@ eşik seçerek ayarı kalibre edebilirsiniz (bkz. [Mühür doğruluğu](#mühür
 1. **+ PDF ekle** ile bu bilgisayardan veya ağdaki paylaşılan bir klasörden bir ya da daha
    fazla PDF seçin.
 2. **Kategori** listesinden bir kategori seçin. Kategori seçilmeden analiz başlamaz.
-3. **Analizi başlat** düğmesine basın. Analiz arka planda sayfa sayfa ilerler.
+3. **Analizi başlat** düğmesine basın. Analiz arka planda ilerler; bilgisayar
+   uygunsa birden fazla sayfa aynı anda işlenir, sonuçlar yine sayfa sırasıyla görünür.
 4. Tamamlanan sayfaları analiz sürerken seçip inceleyebilirsiniz. Henüz işlenmemiş
    sayfalarda karar düğmeleri kapalıdır.
 5. Gerekirse barkod numarasını düzeltip **Kapak olarak onayla** veya
